@@ -63,23 +63,8 @@ class PersonDetailActivity : AppCompatActivity() {
             try {
                 val person = api.getPersonDetail(tree, xref)
                 displayPerson(person)
-                val hasPhoto = if (person.photoUrl != null) "photoUrl=ok" else "photoUrl=null"
-                android.widget.Toast.makeText(this@PersonDetailActivity, hasPhoto, android.widget.Toast.LENGTH_SHORT).show()
                 person.photoUrl?.let { url ->
-                    val (bitmap, status) = api.downloadBitmapWithStatus(url)
-                    val msg = "${api.sessionDebug}\n\n$status\n\nURL:\n${url.take(200)}"
-                    val tv = android.widget.TextView(this@PersonDetailActivity).apply {
-                        text = msg
-                        setPadding(48, 16, 48, 16)
-                        setTextIsSelectable(true)
-                        textSize = 11f
-                    }
-                    androidx.appcompat.app.AlertDialog.Builder(this@PersonDetailActivity)
-                        .setTitle("Debug photo")
-                        .setView(tv)
-                        .setPositiveButton("OK", null)
-                        .show()
-                    if (bitmap != null) {
+                    api.downloadBitmap(url)?.let { bitmap ->
                         imagePhoto.setImageBitmap(bitmap)
                         imagePhoto.visibility = View.VISIBLE
                     }

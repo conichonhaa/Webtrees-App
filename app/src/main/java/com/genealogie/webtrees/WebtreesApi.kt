@@ -22,7 +22,6 @@ class WebtreesApi(
     private var tokenExpiry: Long = 0
     private var cachedSessionCookies: Map<String, String>? = null
     private var sessionExpiry: Long = 0
-    var sessionDebug = "not_tried"
 
     private fun apiUrl(path: String) = "$siteUrl/index.php?route=$path"
 
@@ -118,22 +117,17 @@ class WebtreesApi(
 
     private suspend fun getSessionCookies(): Map<String, String>? = withContext(Dispatchers.IO) {
         cachedSessionCookies?.let {
-            if (System.currentTimeMillis() < sessionExpiry) {
-                sessionDebug = "cached"
-                return@withContext it
-            }
+            if (System.currentTimeMillis() < sessionExpiry) return@withContext it
         }
         val base = siteUrl.trimEnd('/')
         val user = username.ifEmpty { clientId }
         val pass = password.ifEmpty { clientSecret }
         val jar = linkedMapOf<String, String>()
-        sessionDebug = "user=${if (username.isEmpty()) "EMPTY" else "set"}"
         try {
             // Second attempt reuses the session cookie webtrees issued on the first one,
             // so the login page (and its CSRF token) belongs to that session
-            for (attempt in 1..2) {
+            repeat(2) {
                 val getConn = openWeb("$base/index.php?route=/login&_=${System.currentTimeMillis()}", jar)
-                val getCode = getConn.responseCode
                 val html = try { getConn.inputStream.bufferedReader().readText() } catch (e: Exception) { "" }
                 storeCookies(jar, getConn)
                 val csrfInput = Regex("""<input[^>]*name=["'](_csrf|_token)["'][^>]*>""").find(html)
@@ -152,10 +146,7 @@ class WebtreesApi(
                 val postCode = postConn.responseCode
                 val postLoc = postConn.getHeaderField("Location") ?: ""
                 storeCookies(jar, postConn)
-                val loginOk = postCode in 300..399 && !postLoc.contains("login", ignoreCase = true)
-                sessionDebug += "\n#$attempt GET=$getCode csrf=${if (csrf.isEmpty()) "EMPTY" else "ok"} " +
-                    "POST=$postCode loc=${postLoc.takeLast(25)} jar=${jar.keys} loginOk=$loginOk"
-                if (loginOk) {
+                if (postCode in 300..399 && !postLoc.contains("login", ignoreCase = true)) {
                     cachedSessionCookies = jar
                     sessionExpiry = System.currentTimeMillis() + 55 * 60 * 1000
                     return@withContext jar
@@ -163,44 +154,32 @@ class WebtreesApi(
             }
             null
         } catch (e: Exception) {
-            sessionDebug += "\nexception:${e.message?.take(60)}"
             Log.e("WebtreesApi", "getSessionCookies: ${e.message}")
             null
         }
     }
 
-    suspend fun downloadBitmap(url: String): Bitmap? = downloadBitmapWithStatus(url).first
-
     // url is the webtrees media page; the signed thumbnail URL is read from its HTML
-    suspend fun downloadBitmapWithStatus(url: String): Pair<Bitmap?, String> = withContext(Dispatchers.IO) {
+    suspend fun downloadBitmap(url: String): Bitmap? = withContext(Dispatchers.IO) {
         try {
-            val cookies = getSessionCookies() ?: return@withContext Pair(null, "no session")
+            val cookies = getSessionCookies() ?: return@withContext null
             val pageConn = openWebFollowing(url, cookies)
-            val pageCode = pageConn.responseCode
-            val pageUrl = pageConn.url.toString()
-            if (pageCode != HttpURLConnection.HTTP_OK) {
-                val loc = pageConn.getHeaderField("Location")?.takeLast(50) ?: ""
-                return@withContext Pair(null, "page http=$pageCode loc=$loc")
-            }
+            if (pageConn.responseCode != HttpURLConnection.HTTP_OK) return@withContext null
+            val pageUrl = pageConn.url
             val html = pageConn.inputStream.bufferedReader().readText()
-            val imgTag = Regex("""<img\b[^>]*media-thumbnail[^>]*>""", RegexOption.IGNORE_CASE).find(html)?.value
-                ?: return@withContext Pair(null, "page ok, no thumbnail img (len=${html.length}) at ${pageUrl.takeLast(60)}")
+            val imgTag = Regex("""<img\b[^>]*media-thumbnail[^>]*>""", RegexOption.IGNORE_CASE)
+                .find(html)?.value ?: return@withContext null
             val srcset = Regex("""srcset=["']([^"']+)["']""").find(imgTag)?.groupValues?.get(1)
             val best = srcset?.split(",")?.lastOrNull()?.trim()?.substringBefore(" ")
                 ?: Regex("""\bsrc=["']([^"']+)["']""").find(imgTag)?.groupValues?.get(1)
-                ?: return@withContext Pair(null, "img without src")
-            val imgUrl = URL(URL(pageUrl), best.replace("&amp;", "&")).toString()
-
-            val imgConn = openWebFollowing(imgUrl, cookies)
-            val code = imgConn.responseCode
-            val ct = (imgConn.contentType ?: "?").take(30)
-            if (code == HttpURLConnection.HTTP_OK) {
-                val bm = BitmapFactory.decodeStream(imgConn.inputStream)
-                Pair(bm, "img http=$code ct=$ct bm=${bm != null}")
-            } else {
-                Pair(null, "img http=$code ct=$ct url=${imgUrl.takeLast(80)}")
-            }
-        } catch (e: Exception) { Pair(null, "exc:${e.message?.take(60)}") }
+                ?: return@withContext null
+            val imgConn = openWebFollowing(URL(pageUrl, best.replace("&amp;", "&")).toString(), cookies)
+            if (imgConn.responseCode != HttpURLConnection.HTTP_OK) return@withContext null
+            BitmapFactory.decodeStream(imgConn.inputStream)
+        } catch (e: Exception) {
+            Log.e("WebtreesApi", "downloadBitmap: ${e.message}")
+            null
+        }
     }
 
     suspend fun getTrees(): List<Tree> = withContext(Dispatchers.IO) {

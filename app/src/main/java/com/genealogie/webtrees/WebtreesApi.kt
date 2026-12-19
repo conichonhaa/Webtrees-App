@@ -127,7 +127,7 @@ class WebtreesApi(
             .map { arr.getJSONObject(it).getString("xref") }
             .distinct()
         xrefs
-            .map { getPersonDetail(tree, it) }
+            .map { getPersonDetail(tree, it, fetchPhoto = false) }
             .filter { it.fullName.isNotEmpty() }
             .groupBy { "${it.fullName.replace(Regex("\\s+"), " ").trim()}|${it.birthDate}" }
             .map { (_, group) ->
@@ -142,12 +142,12 @@ class WebtreesApi(
             .sortedBy { it.fullName.replace(Regex("\\s+"), " ").trim() }
     }
 
-    suspend fun getPersonDetail(tree: String, xref: String): Person = withContext(Dispatchers.IO) {
+    suspend fun getPersonDetail(tree: String, xref: String, fetchPhoto: Boolean = true): Person = withContext(Dispatchers.IO) {
         val json = get("/api/get-record", mapOf("tree" to tree, "xref" to xref, "format" to "json"))
-        parsePerson(tree, xref, json)
+        parsePerson(tree, xref, json, fetchPhoto)
     }
 
-    private suspend fun parsePerson(tree: String, xref: String, json: JSONObject): Person {
+    private suspend fun parsePerson(tree: String, xref: String, json: JSONObject, fetchPhoto: Boolean = true): Person {
         val persons = json.optJSONArray("persons") ?: return Person(xref, tree)
         if (persons.length() == 0) return Person(xref, tree)
 
@@ -315,42 +315,18 @@ class WebtreesApi(
             }
         }
 
-        // Extract OBJE xrefs from raw GEDCOM, then fetch the first media record
-        val gedcom = getRawText("/api/get-record", mapOf("tree" to tree, "xref" to xref, "format" to "gedcom"))
-        val objeXrefs = gedcom.lines()
-            .filter { it.trim().matches(Regex("1 OBJE @.+@")) }
-            .map { it.trim().substringAfter("@").substringBefore("@") }
-
-        val dbgSb = StringBuilder()
-        dbgSb.appendLine("OBJE xrefs: ${objeXrefs.joinToString()}")
-
-        // Try webtrees thumbnail URL for first OBJE xref
-        for (objeXref in objeXrefs.take(3)) {
-            val thumbUrl = "${siteUrl.trimEnd('/')}/index.php?route=/tree/${tree}/media-thumbnail/${objeXref}"
-            dbgSb.appendLine("Trying: $thumbUrl")
-            try {
-                val token = getToken()
-                val conn = (URL(thumbUrl).openConnection() as java.net.HttpURLConnection).apply {
-                    requestMethod = "GET"
-                    connectTimeout = 10000
-                    readTimeout = 10000
-                    setRequestProperty("Authorization", "Bearer $token")
-                    setRequestProperty("User-Agent", "WebtreesApp/1.0")
-                }
-                val code = conn.responseCode
-                val ct = conn.contentType ?: ""
-                dbgSb.appendLine("  → HTTP $code, Content-Type: $ct")
-                if (code == 200 && ct.startsWith("image/") && photoUrl == null) {
-                    photoUrl = thumbUrl
-                    dbgSb.appendLine("  → PHOTO FOUND!")
-                    break
-                }
-            } catch (e: Exception) {
-                dbgSb.appendLine("  → Error: ${e.message?.take(60)}")
+        // If photoUrl not found in sourceDescriptions, try GEDCOM OBJE xrefs (one extra call, only on detail view)
+        if (photoUrl == null && fetchPhoto) {
+            val gedcom = getRawText("/api/get-record", mapOf("tree" to tree, "xref" to xref, "format" to "gedcom"))
+            val firstObje = gedcom.lines()
+                .firstOrNull { it.trim().matches(Regex("1 OBJE @.+@")) }
+                ?.trim()?.substringAfter("@")?.substringBefore("@")
+            if (firstObje != null) {
+                // Construct webtrees thumbnail URL - downloadBitmap will try it with Bearer token
+                photoUrl = "${siteUrl.trimEnd('/')}/index.php?route=/tree/${tree}/media-thumbnail/${firstObje}"
             }
         }
-        dbgSb.appendLine("photoUrl=$photoUrl")
-        val dbg = dbgSb.toString()
+        val dbg = ""
 
         return Person(xref, tree, givenName, surname, birthDate, birthPlace, deathDate, deathPlace, gender,
             marriages, parents, children, photoUrl, dbg)

@@ -3,6 +3,7 @@ package com.genealogie.webtrees
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.util.Base64
+import android.util.Log
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
@@ -112,7 +113,17 @@ class WebtreesApi(
         xrefs
             .map { getPersonDetail(tree, it) }
             .filter { it.fullName.isNotEmpty() }
-            .distinctBy { it.xref }
+            .groupBy { "${it.fullName}|${it.birthDate}" }
+            .map { (_, group) ->
+                group.maxByOrNull {
+                    (if (it.gender.isNotEmpty()) 1 else 0) +
+                    (if (it.birthPlace.isNotEmpty()) 1 else 0) +
+                    (if (it.parents.isNotEmpty()) 1 else 0) +
+                    (if (it.children.isNotEmpty()) 1 else 0) +
+                    (if (it.marriages.isNotEmpty()) 1 else 0)
+                }!!
+            }
+            .sortedBy { it.fullName }
     }
 
     suspend fun getPersonDetail(tree: String, xref: String): Person = withContext(Dispatchers.IO) {
@@ -234,19 +245,56 @@ class WebtreesApi(
         // Extract first image URL from sourceDescriptions[]
         var photoUrl: String? = null
         val sources = json.optJSONArray("sourceDescriptions")
+        Log.d("WebtreesApi", "parsePerson($xref): sourceDescriptions count=${sources?.length() ?: 0}")
+        if (sources != null && sources.length() > 0) {
+            Log.d("WebtreesApi", "sourceDescriptions[0]=${sources.getJSONObject(0)}")
+        }
         if (sources != null) {
             for (i in 0 until sources.length()) {
                 val src = sources.getJSONObject(i)
                 val mediaType = src.optString("mediaType")
                 val about = src.optString("about")
-                if (about.isEmpty()) continue
+                // Also try "uri" and "resourceId" fields used by some versions
+                val uri = src.optString("uri").ifEmpty { src.optString("resourceId") }
+                val candidate = about.ifEmpty { uri }
+                Log.d("WebtreesApi", "  sd[$i] mediaType=$mediaType about=$about uri=$uri")
+                if (candidate.isEmpty()) continue
                 val isImage = mediaType.startsWith("image/") ||
-                    about.contains(Regex("\\.(jpe?g|png|gif|webp|bmp)", RegexOption.IGNORE_CASE)) ||
-                    about.contains("thumbnail") || about.contains("media-thumbnail")
+                    candidate.contains(Regex("\\.(jpe?g|png|gif|webp|bmp)", RegexOption.IGNORE_CASE)) ||
+                    candidate.contains("thumbnail") || candidate.contains("media-thumbnail") ||
+                    candidate.contains("media")
                 if (isImage) {
-                    photoUrl = if (about.startsWith("http")) about
-                               else "${siteUrl.trimEnd('/')}/${about.trimStart('/')}"
+                    photoUrl = if (candidate.startsWith("http")) candidate
+                               else "${siteUrl.trimEnd('/')}/${candidate.trimStart('/')}"
+                    Log.d("WebtreesApi", "  → photoUrl=$photoUrl")
                     break
+                }
+            }
+        }
+        // Also check person.media[] for OBJE references to sourceDescriptions
+        if (photoUrl == null) {
+            val mediaRefs = p.optJSONArray("media")
+            if (mediaRefs != null && sources != null) {
+                for (i in 0 until mediaRefs.length()) {
+                    val ref = mediaRefs.getJSONObject(i)
+                    val sdId = ref.optJSONObject("description")?.optString("resource")
+                        ?.removePrefix("#")
+                    Log.d("WebtreesApi", "person.media[$i] sdId=$sdId")
+                    if (sdId != null) {
+                        for (j in 0 until sources.length()) {
+                            val src = sources.getJSONObject(j)
+                            if (src.optString("id") == sdId) {
+                                val about = src.optString("about")
+                                if (about.isNotEmpty()) {
+                                    photoUrl = if (about.startsWith("http")) about
+                                               else "${siteUrl.trimEnd('/')}/${about.trimStart('/')}"
+                                    Log.d("WebtreesApi", "  → photoUrl via media ref=$photoUrl")
+                                }
+                                break
+                            }
+                        }
+                    }
+                    if (photoUrl != null) break
                 }
             }
         }

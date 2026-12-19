@@ -315,16 +315,38 @@ class WebtreesApi(
             }
         }
 
-        // Build debug info: fetch raw GEDCOM to look for OBJE links
+        // Extract OBJE xrefs from raw GEDCOM, then fetch the first media record
         val gedcom = getRawText("/api/get-record", mapOf("tree" to tree, "xref" to xref, "format" to "gedcom"))
-        val objeLines = gedcom.lines().filter { it.contains("OBJE") }.take(5)
-        val dbg = buildString {
-            appendLine("=== GEDCOM OBJE lines ===")
-            if (objeLines.isEmpty()) appendLine("(aucun tag OBJE)")
-            else objeLines.forEach { appendLine(it.trim()) }
-            appendLine("=== GEDCOM first 300 chars ===")
-            appendLine(gedcom.take(300))
+        val objeXrefs = gedcom.lines()
+            .filter { it.trim().matches(Regex("1 OBJE @.+@")) }
+            .map { it.trim().substringAfter("@").substringBefore("@") }
+
+        val dbgSb = StringBuilder()
+        dbgSb.appendLine("OBJE xrefs: ${objeXrefs.joinToString()}")
+
+        for (objeXref in objeXrefs.take(1)) {
+            try {
+                val objeJson = get("/api/get-record", mapOf("tree" to tree, "xref" to objeXref, "format" to "json"))
+                dbgSb.appendLine("OBJE $objeXref keys: ${objeJson.keys().asSequence().joinToString()}")
+                val objeSources = objeJson.optJSONArray("sourceDescriptions")
+                dbgSb.appendLine("sourceDescriptions: ${objeSources?.length() ?: 0}")
+                if (objeSources != null && objeSources.length() > 0) {
+                    val sd = objeSources.getJSONObject(0)
+                    dbgSb.appendLine("sd[0] keys: ${sd.keys().asSequence().joinToString()}")
+                    dbgSb.appendLine("about: ${sd.optString("about")}")
+                    dbgSb.appendLine("mediaType: ${sd.optString("mediaType")}")
+                    val about = sd.optString("about")
+                    if (about.isNotEmpty() && photoUrl == null) {
+                        photoUrl = if (about.startsWith("http")) about
+                                   else "${siteUrl.trimEnd('/')}/${about.trimStart('/')}"
+                    }
+                }
+            } catch (e: Exception) {
+                dbgSb.appendLine("Error OBJE $objeXref: ${e.message}")
+            }
         }
+        dbgSb.appendLine("photoUrl=$photoUrl")
+        val dbg = dbgSb.toString()
 
         return Person(xref, tree, givenName, surname, birthDate, birthPlace, deathDate, deathPlace, gender,
             marriages, parents, children, photoUrl, dbg)

@@ -127,11 +127,14 @@ class WebtreesApi(
             val newCookies = postConn.headerFields["Set-Cookie"]?.map { it.substringBefore(";") } ?: emptyList()
             sessionDebug += " POST=$postCode nc=${newCookies.size}"
             if (postCode in 300..399) {
-                // Try to find a session cookie; fall back to initial cookie if none set (non-rotating sessions)
-                val cookie = newCookies.firstOrNull { it.contains("_webtrees_session") || it.contains("webtrees") }
-                    ?: initCookie.takeIf { it.isNotEmpty() }
-                if (cookie != null) {
-                    cachedSessionCookie = cookie
+                // Build combined cookie: all POST cookies (authenticated) + init cookies not overridden
+                val postNames = newCookies.map { it.substringBefore("=") }.toSet()
+                val initExtras = initCookie.split("; ")
+                    .filter { it.substringBefore("=") !in postNames && it.isNotEmpty() }
+                val combined = (newCookies + initExtras).joinToString("; ")
+                sessionDebug += " names=${newCookies.map { it.substringBefore("=") }}"
+                if (combined.isNotEmpty()) {
+                    cachedSessionCookie = combined
                     sessionExpiry = System.currentTimeMillis() + 55 * 60 * 1000
                     sessionDebug += " OK"
                     return@withContext cachedSessionCookie
@@ -161,10 +164,12 @@ class WebtreesApi(
                 setRequestProperty("User-Agent", "WebtreesApp/1.0")
             }
             val code = conn.responseCode
+            val ct = conn.contentType ?: "?"
             if (code == HttpURLConnection.HTTP_OK) {
-                Pair(BitmapFactory.decodeStream(conn.inputStream), "login:$sessionDebug http=$code OK")
+                val bm = BitmapFactory.decodeStream(conn.inputStream)
+                Pair(bm, "login:$sessionDebug http=$code ct=$ct bm=${bm != null}")
             } else {
-                Pair(null, "login:$sessionDebug http=$code")
+                Pair(null, "login:$sessionDebug http=$code ct=$ct")
             }
         } catch (e: Exception) { Pair(null, "login:$sessionDebug exc:${e.message?.take(40)}") }
     }

@@ -300,24 +300,20 @@ class WebtreesApi(
         }
 
         // Build debug info for in-app display
+        val docs = json.optJSONArray("documents")
         val dbg = buildString {
-            appendLine("=== JSON top-level keys ===")
-            appendLine(json.keys().asSequence().joinToString())
-            appendLine("=== Person keys ===")
-            appendLine(p.keys().asSequence().joinToString())
             val srcCount = sources?.length() ?: 0
-            appendLine("=== sourceDescriptions: $srcCount ===")
-            if (sources != null && srcCount > 0) {
-                for (i in 0 until minOf(srcCount, 3)) {
-                    val sd = sources.getJSONObject(i)
-                    appendLine("sd[$i] keys=${sd.keys().asSequence().joinToString()}")
-                    appendLine("  mediaType=${sd.optString("mediaType")}")
-                    appendLine("  about=${sd.optString("about")}")
-                    appendLine("  uri=${sd.optString("uri")}")
-                    appendLine("  id=${sd.optString("id")}")
+            appendLine("sourceDescriptions: $srcCount")
+            appendLine("=== documents: ${docs?.length() ?: 0} ===")
+            if (docs != null && docs.length() > 0) {
+                for (i in 0 until minOf(docs.length(), 3)) {
+                    val d = docs.getJSONObject(i)
+                    appendLine("doc[$i] keys=${d.keys().asSequence().joinToString()}")
+                    d.keys().asSequence().forEach { k ->
+                        appendLine("  $k=${d.opt(k)?.toString()?.take(80)}")
+                    }
                 }
             }
-            appendLine("person.media count=${p.optJSONArray("media")?.length() ?: 0}")
             appendLine("photoUrl=$photoUrl")
         }
 

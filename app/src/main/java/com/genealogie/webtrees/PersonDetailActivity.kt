@@ -2,6 +2,7 @@ package com.genealogie.webtrees
 
 import android.os.Bundle
 import android.view.View
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ProgressBar
 import android.widget.TextView
@@ -14,6 +15,7 @@ import kotlinx.coroutines.launch
 class PersonDetailActivity : AppCompatActivity() {
 
     private lateinit var progressBar: ProgressBar
+    private lateinit var imagePhoto: ImageView
     private lateinit var textName: TextView
     private lateinit var textGender: TextView
     private lateinit var textBirth: TextView
@@ -23,6 +25,7 @@ class PersonDetailActivity : AppCompatActivity() {
     private lateinit var containerParents: LinearLayout
     private lateinit var containerChildren: LinearLayout
     private lateinit var prefsManager: PreferencesManager
+    private lateinit var api: WebtreesApi
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -34,6 +37,7 @@ class PersonDetailActivity : AppCompatActivity() {
         toolbar.setNavigationOnClickListener { finish() }
 
         progressBar         = findViewById(R.id.progressBar)
+        imagePhoto          = findViewById(R.id.imagePhoto)
         textName            = findViewById(R.id.textName)
         textGender          = findViewById(R.id.textGender)
         textBirth           = findViewById(R.id.textBirth)
@@ -50,13 +54,21 @@ class PersonDetailActivity : AppCompatActivity() {
         val siteUrl      = prefsManager.getSiteUrl() ?: return
         val clientId     = prefsManager.getOAuthClientId() ?: return
         val clientSecret = prefsManager.getOAuthClientSecret() ?: return
-        val api = WebtreesApi(siteUrl, clientId, clientSecret)
+        api = WebtreesApi(siteUrl, clientId, clientSecret)
 
         progressBar.visibility = View.VISIBLE
         lifecycleScope.launch {
             try {
                 val person = api.getPersonDetail(tree, xref)
                 displayPerson(person)
+                // Load photo in background after main content is shown
+                person.photoUrl?.let { url ->
+                    val bitmap = api.downloadBitmap(url)
+                    if (bitmap != null) {
+                        imagePhoto.setImageBitmap(bitmap)
+                        imagePhoto.visibility = View.VISIBLE
+                    }
+                }
             } catch (e: Exception) {
                 textName.text = "Erreur : ${e.message}"
             } finally {

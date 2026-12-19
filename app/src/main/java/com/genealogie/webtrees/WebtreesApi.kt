@@ -106,8 +106,13 @@ class WebtreesApi(
     suspend fun searchPersons(tree: String, query: String): List<Person> = withContext(Dispatchers.IO) {
         val json = get("/api/search-general", mapOf("tree" to tree, "query" to query))
         val arr = json.optJSONArray("records") ?: return@withContext emptyList()
-        val xrefs = (0 until arr.length()).map { arr.getJSONObject(it).getString("xref") }
-        xrefs.map { getPersonDetail(tree, it) }
+        val xrefs = (0 until arr.length())
+            .map { arr.getJSONObject(it).getString("xref") }
+            .distinct()
+        xrefs
+            .map { getPersonDetail(tree, it) }
+            .filter { it.fullName.isNotEmpty() }
+            .distinctBy { it.xref }
     }
 
     suspend fun getPersonDetail(tree: String, xref: String): Person = withContext(Dispatchers.IO) {
@@ -234,10 +239,13 @@ class WebtreesApi(
                 val src = sources.getJSONObject(i)
                 val mediaType = src.optString("mediaType")
                 val about = src.optString("about")
-                if (mediaType.startsWith("image/") && about.isNotEmpty()) {
-                    // Resolve relative URLs
+                if (about.isEmpty()) continue
+                val isImage = mediaType.startsWith("image/") ||
+                    about.contains(Regex("\\.(jpe?g|png|gif|webp|bmp)", RegexOption.IGNORE_CASE)) ||
+                    about.contains("thumbnail") || about.contains("media-thumbnail")
+                if (isImage) {
                     photoUrl = if (about.startsWith("http")) about
-                               else "$siteUrl/$about".replace("//", "/").replace(":/", "://")
+                               else "${siteUrl.trimEnd('/')}/${about.trimStart('/')}"
                     break
                 }
             }

@@ -54,7 +54,9 @@ class PersonDetailActivity : AppCompatActivity() {
         val siteUrl      = prefsManager.getSiteUrl() ?: return
         val clientId     = prefsManager.getOAuthClientId() ?: return
         val clientSecret = prefsManager.getOAuthClientSecret() ?: return
-        api = WebtreesApi(siteUrl, clientId, clientSecret)
+        api = WebtreesApi(siteUrl, clientId, clientSecret,
+            username = prefsManager.getUsername() ?: "",
+            password = prefsManager.getPassword() ?: "")
 
         progressBar.visibility = View.VISIBLE
         lifecycleScope.launch {

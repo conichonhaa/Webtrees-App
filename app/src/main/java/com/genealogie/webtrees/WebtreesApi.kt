@@ -14,7 +14,9 @@ import java.net.URLEncoder
 class WebtreesApi(
     private val siteUrl: String,
     private val clientId: String,
-    private val clientSecret: String
+    private val clientSecret: String,
+    private val username: String = "",
+    private val password: String = ""
 ) {
     private var cachedToken: String? = null
     private var tokenExpiry: Long = 0
@@ -107,8 +109,8 @@ class WebtreesApi(
                 setRequestProperty("User-Agent", "WebtreesApp/1.0")
                 if (initCookie.isNotEmpty()) setRequestProperty("Cookie", initCookie)
                 instanceFollowRedirects = false
-                val body = "username=${URLEncoder.encode(clientId, "UTF-8")}" +
-                    "&password=${URLEncoder.encode(clientSecret, "UTF-8")}" +
+                val body = "username=${URLEncoder.encode(username.ifEmpty { clientId }, "UTF-8")}" +
+                    "&password=${URLEncoder.encode(password.ifEmpty { clientSecret }, "UTF-8")}" +
                     "&tree=&_token=${URLEncoder.encode(csrf, "UTF-8")}"
                 outputStream.write(body.toByteArray())
             }

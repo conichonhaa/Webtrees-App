@@ -181,7 +181,9 @@ class MainActivity : AppCompatActivity() {
         val siteUrl      = prefsManager.getSiteUrl() ?: return
         val clientId     = prefsManager.getOAuthClientId() ?: return
         val clientSecret = prefsManager.getOAuthClientSecret() ?: return
-        val api = WebtreesApi(siteUrl, clientId, clientSecret)
+        val api = WebtreesApi(siteUrl, clientId, clientSecret,
+            username = prefsManager.getUsername() ?: "",
+            password = prefsManager.getPassword() ?: "")
         lifecycleScope.launch {
             try {
                 val trees = api.getTrees()

@@ -147,7 +147,7 @@ class WebtreesApi(
         parsePerson(tree, xref, json)
     }
 
-    private fun parsePerson(tree: String, xref: String, json: JSONObject): Person {
+    private suspend fun parsePerson(tree: String, xref: String, json: JSONObject): Person {
         val persons = json.optJSONArray("persons") ?: return Person(xref, tree)
         if (persons.length() == 0) return Person(xref, tree)
 

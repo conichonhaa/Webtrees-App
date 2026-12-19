@@ -324,25 +324,29 @@ class WebtreesApi(
         val dbgSb = StringBuilder()
         dbgSb.appendLine("OBJE xrefs: ${objeXrefs.joinToString()}")
 
-        for (objeXref in objeXrefs.take(1)) {
+        // Try webtrees thumbnail URL for first OBJE xref
+        for (objeXref in objeXrefs.take(3)) {
+            val thumbUrl = "${siteUrl.trimEnd('/')}/index.php?route=/tree/${tree}/media-thumbnail/${objeXref}"
+            dbgSb.appendLine("Trying: $thumbUrl")
             try {
-                val objeJson = get("/api/get-record", mapOf("tree" to tree, "xref" to objeXref, "format" to "json"))
-                dbgSb.appendLine("OBJE $objeXref keys: ${objeJson.keys().asSequence().joinToString()}")
-                val objeSources = objeJson.optJSONArray("sourceDescriptions")
-                dbgSb.appendLine("sourceDescriptions: ${objeSources?.length() ?: 0}")
-                if (objeSources != null && objeSources.length() > 0) {
-                    val sd = objeSources.getJSONObject(0)
-                    dbgSb.appendLine("sd[0] keys: ${sd.keys().asSequence().joinToString()}")
-                    dbgSb.appendLine("about: ${sd.optString("about")}")
-                    dbgSb.appendLine("mediaType: ${sd.optString("mediaType")}")
-                    val about = sd.optString("about")
-                    if (about.isNotEmpty() && photoUrl == null) {
-                        photoUrl = if (about.startsWith("http")) about
-                                   else "${siteUrl.trimEnd('/')}/${about.trimStart('/')}"
-                    }
+                val token = getToken()
+                val conn = (URL(thumbUrl).openConnection() as java.net.HttpURLConnection).apply {
+                    requestMethod = "GET"
+                    connectTimeout = 10000
+                    readTimeout = 10000
+                    setRequestProperty("Authorization", "Bearer $token")
+                    setRequestProperty("User-Agent", "WebtreesApp/1.0")
+                }
+                val code = conn.responseCode
+                val ct = conn.contentType ?: ""
+                dbgSb.appendLine("  → HTTP $code, Content-Type: $ct")
+                if (code == 200 && ct.startsWith("image/") && photoUrl == null) {
+                    photoUrl = thumbUrl
+                    dbgSb.appendLine("  → PHOTO FOUND!")
+                    break
                 }
             } catch (e: Exception) {
-                dbgSb.appendLine("Error OBJE $objeXref: ${e.message}")
+                dbgSb.appendLine("  → Error: ${e.message?.take(60)}")
             }
         }
         dbgSb.appendLine("photoUrl=$photoUrl")

@@ -63,8 +63,11 @@ class PersonDetailActivity : AppCompatActivity() {
             try {
                 val person = api.getPersonDetail(tree, xref)
                 displayPerson(person)
+                val dbgUrl = person.photoUrl?.takeLast(60) ?: "photoUrl=null"
+                android.widget.Toast.makeText(this@PersonDetailActivity, dbgUrl, android.widget.Toast.LENGTH_LONG).show()
                 person.photoUrl?.let { url ->
-                    val bitmap = api.downloadBitmap(url)
+                    val (bitmap, status) = api.downloadBitmapWithStatus(url)
+                    android.widget.Toast.makeText(this@PersonDetailActivity, status, android.widget.Toast.LENGTH_LONG).show()
                     if (bitmap != null) {
                         imagePhoto.setImageBitmap(bitmap)
                         imagePhoto.visibility = View.VISIBLE

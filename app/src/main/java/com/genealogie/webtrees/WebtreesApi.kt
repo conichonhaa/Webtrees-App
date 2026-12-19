@@ -131,22 +131,27 @@ class WebtreesApi(
         }
     }
 
-    suspend fun downloadBitmap(url: String): Bitmap? = withContext(Dispatchers.IO) {
+    suspend fun downloadBitmap(url: String): Bitmap? = downloadBitmapWithStatus(url).first
+
+    suspend fun downloadBitmapWithStatus(url: String): Pair<Bitmap?, String> = withContext(Dispatchers.IO) {
         try {
-            val token = getToken()
             val sessionCookie = getSessionCookie()
+            val cookieStatus = if (sessionCookie != null) "cookie=OK" else "cookie=null"
             val conn = (URL(url).openConnection() as HttpURLConnection).apply {
                 requestMethod = "GET"
                 connectTimeout = 10000
                 readTimeout = 20000
-                setRequestProperty("Authorization", "Bearer $token")
+                setRequestProperty("Authorization", "Bearer ${getToken()}")
                 if (sessionCookie != null) setRequestProperty("Cookie", sessionCookie)
                 setRequestProperty("User-Agent", "WebtreesApp/1.0")
             }
-            if (conn.responseCode == HttpURLConnection.HTTP_OK) {
-                BitmapFactory.decodeStream(conn.inputStream)
-            } else null
-        } catch (e: Exception) { null }
+            val code = conn.responseCode
+            if (code == HttpURLConnection.HTTP_OK) {
+                Pair(BitmapFactory.decodeStream(conn.inputStream), "$cookieStatus http=$code OK")
+            } else {
+                Pair(null, "$cookieStatus http=$code")
+            }
+        } catch (e: Exception) { Pair(null, "exception: ${e.message?.take(60)}") }
     }
 
     suspend fun getTrees(): List<Tree> = withContext(Dispatchers.IO) {

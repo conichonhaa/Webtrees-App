@@ -98,13 +98,12 @@ class WebtreesApi(
             }
             val getCode = try { getConn.responseCode } catch (e: Exception) { -1 }
             val html = try { getConn.inputStream.bufferedReader().readText() } catch (e: Exception) { "" }
-            // Try both attribute orders: name=... value=... OR value=... name=...
-            val csrf = Regex("""name=["']_token["'][^>]*value=["']([^"']+)["']""").find(html)?.groupValues?.get(1)
-                ?: Regex("""value=["']([^"']+)["'][^>]*name=["']_token["']""").find(html)?.groupValues?.get(1)
-                ?: ""
+            val csrfInput = Regex("""<input[^>]*name=["'](_csrf|_token)["'][^>]*>""").find(html)
+            val csrfName = csrfInput?.groupValues?.get(1) ?: "_csrf"
+            val csrf = csrfInput?.value?.let { Regex("""value=["']([^"']*)["']""").find(it)?.groupValues?.get(1) } ?: ""
             val initCookie = getConn.headerFields["Set-Cookie"]
                 ?.joinToString("; ") { it.substringBefore(";") } ?: ""
-            sessionDebug = "GET=$getCode csrf=${if (csrf.isEmpty()) "EMPTY" else "ok"} ic=${if (initCookie.isEmpty()) "none" else "ok"}"
+            sessionDebug = "GET=$getCode csrf=${if (csrf.isEmpty()) "EMPTY" else "ok($csrfName)"} ic=${if (initCookie.isEmpty()) "none" else "ok"} user=${if (username.isEmpty()) "EMPTY" else "set"}"
 
             // 2. POST login form
             val user = username.ifEmpty { clientId }
@@ -120,7 +119,7 @@ class WebtreesApi(
                 instanceFollowRedirects = false
                 val body = "username=${URLEncoder.encode(user, "UTF-8")}" +
                     "&password=${URLEncoder.encode(pass, "UTF-8")}" +
-                    "&tree=&_token=${URLEncoder.encode(csrf, "UTF-8")}"
+                    "&url=&$csrfName=${URLEncoder.encode(csrf, "UTF-8")}"
                 outputStream.write(body.toByteArray())
             }
             val postCode = postConn.responseCode
@@ -135,7 +134,7 @@ class WebtreesApi(
                     .filter { it.substringBefore("=") !in postNames && it.isNotEmpty() }
                 val combined = (newCookies + initExtras).joinToString("; ")
                 sessionDebug += " loginOk=$loginOk"
-                if (combined.isNotEmpty()) {
+                if (loginOk && combined.isNotEmpty()) {
                     cachedSessionCookie = combined
                     sessionExpiry = System.currentTimeMillis() + 55 * 60 * 1000
                     sessionDebug += " OK"

@@ -14,6 +14,21 @@ android {
         versionName = "1.0"
     }
 
+    signingConfigs {
+        create("release") {
+            val keystorePath = System.getenv("KEYSTORE_PATH")
+            val alias        = System.getenv("KEY_ALIAS")
+            val keyPass      = System.getenv("KEY_PASSWORD")
+            val storePass    = System.getenv("STORE_PASSWORD")
+            if (keystorePath != null && alias != null && keyPass != null && storePass != null) {
+                storeFile     = file(keystorePath)
+                keyAlias      = alias
+                keyPassword   = keyPass
+                storePassword = storePass
+            }
+        }
+    }
+
     buildTypes {
         release {
             isMinifyEnabled = false
@@ -21,6 +36,10 @@ android {
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
             )
+            val signingConfig = signingConfigs.findByName("release")
+            if (signingConfig?.storeFile != null) {
+                this.signingConfig = signingConfig
+            }
         }
     }
 
@@ -45,3 +64,4 @@ dependencies {
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.8.0")
     implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.7.0")
 }
+

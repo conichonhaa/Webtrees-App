@@ -94,6 +94,19 @@ class WebtreesApi(
             }
         }
 
+    // Follows redirects manually so the session cookie is sent on every hop
+    private fun openWebFollowing(start: String, cookies: Map<String, String>): HttpURLConnection {
+        var url = start
+        repeat(5) {
+            val conn = openWeb(url, cookies)
+            val loc = conn.getHeaderField("Location")
+            if (conn.responseCode !in 300..399 || loc == null) return conn
+            conn.disconnect()
+            url = URL(URL(url), loc).toString()
+        }
+        return openWeb(url, cookies)
+    }
+
     // Later Set-Cookie headers win, so a regenerated session id replaces the old one
     private fun storeCookies(jar: MutableMap<String, String>, conn: HttpURLConnection) {
         conn.headerFields["Set-Cookie"]?.forEach { header ->
@@ -162,22 +175,23 @@ class WebtreesApi(
     suspend fun downloadBitmapWithStatus(url: String): Pair<Bitmap?, String> = withContext(Dispatchers.IO) {
         try {
             val cookies = getSessionCookies() ?: return@withContext Pair(null, "no session")
-            val pageConn = openWeb(url, cookies)
+            val pageConn = openWebFollowing(url, cookies)
             val pageCode = pageConn.responseCode
+            val pageUrl = pageConn.url.toString()
             if (pageCode != HttpURLConnection.HTTP_OK) {
                 val loc = pageConn.getHeaderField("Location")?.takeLast(50) ?: ""
                 return@withContext Pair(null, "page http=$pageCode loc=$loc")
             }
             val html = pageConn.inputStream.bufferedReader().readText()
             val imgTag = Regex("""<img\b[^>]*media-thumbnail[^>]*>""", RegexOption.IGNORE_CASE).find(html)?.value
-                ?: return@withContext Pair(null, "page ok, no thumbnail img (len=${html.length})")
+                ?: return@withContext Pair(null, "page ok, no thumbnail img (len=${html.length}) at ${pageUrl.takeLast(60)}")
             val srcset = Regex("""srcset=["']([^"']+)["']""").find(imgTag)?.groupValues?.get(1)
             val best = srcset?.split(",")?.lastOrNull()?.trim()?.substringBefore(" ")
                 ?: Regex("""\bsrc=["']([^"']+)["']""").find(imgTag)?.groupValues?.get(1)
                 ?: return@withContext Pair(null, "img without src")
-            val imgUrl = URL(URL(url), best.replace("&amp;", "&")).toString()
+            val imgUrl = URL(URL(pageUrl), best.replace("&amp;", "&")).toString()
 
-            val imgConn = openWeb(imgUrl, cookies)
+            val imgConn = openWebFollowing(imgUrl, cookies)
             val code = imgConn.responseCode
             val ct = (imgConn.contentType ?: "?").take(30)
             if (code == HttpURLConnection.HTTP_OK) {

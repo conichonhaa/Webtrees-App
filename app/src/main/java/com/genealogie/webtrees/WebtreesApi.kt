@@ -164,14 +164,14 @@ class WebtreesApi(
                 setRequestProperty("User-Agent", "WebtreesApp/1.0")
             }
             val code = conn.responseCode
-            val ct = conn.contentType ?: "?"
+            val ct = (conn.contentType ?: "?").take(30)
             if (code == HttpURLConnection.HTTP_OK) {
                 val bm = BitmapFactory.decodeStream(conn.inputStream)
-                Pair(bm, "login:$sessionDebug http=$code ct=$ct bm=${bm != null}")
+                Pair(bm, "http=$code ct=$ct bm=${bm != null}")
             } else {
-                Pair(null, "login:$sessionDebug http=$code ct=$ct")
+                Pair(null, "http=$code ct=$ct")
             }
-        } catch (e: Exception) { Pair(null, "login:$sessionDebug exc:${e.message?.take(40)}") }
+        } catch (e: Exception) { Pair(null, "exc:${e.message?.take(60)}") }
     }
 
     suspend fun getTrees(): List<Tree> = withContext(Dispatchers.IO) {

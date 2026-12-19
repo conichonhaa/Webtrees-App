@@ -22,6 +22,7 @@ class WebtreesApi(
     private var tokenExpiry: Long = 0
     private var cachedSessionCookie: String? = null
     private var sessionExpiry: Long = 0
+    var sessionDebug = "not_tried"
 
     private fun apiUrl(path: String) = "$siteUrl/index.php?route=$path"
 
@@ -82,6 +83,7 @@ class WebtreesApi(
 
     private suspend fun getSessionCookie(): String? = withContext(Dispatchers.IO) {
         if (cachedSessionCookie != null && System.currentTimeMillis() < sessionExpiry) {
+            sessionDebug = "cached"
             return@withContext cachedSessionCookie
         }
         try {
@@ -94,12 +96,19 @@ class WebtreesApi(
                 setRequestProperty("User-Agent", "WebtreesApp/1.0")
                 instanceFollowRedirects = false
             }
+            val getCode = try { getConn.responseCode } catch (e: Exception) { -1 }
             val html = try { getConn.inputStream.bufferedReader().readText() } catch (e: Exception) { "" }
-            val csrf = Regex("""name="_token"\s+value="([^"]+)"""").find(html)?.groupValues?.get(1) ?: ""
+            // Try both attribute orders: name=... value=... OR value=... name=...
+            val csrf = Regex("""name=["']_token["'][^>]*value=["']([^"']+)["']""").find(html)?.groupValues?.get(1)
+                ?: Regex("""value=["']([^"']+)["'][^>]*name=["']_token["']""").find(html)?.groupValues?.get(1)
+                ?: ""
             val initCookie = getConn.headerFields["Set-Cookie"]
                 ?.joinToString("; ") { it.substringBefore(";") } ?: ""
+            sessionDebug = "GET=$getCode csrf=${if (csrf.isEmpty()) "EMPTY" else "ok"} ic=${if (initCookie.isEmpty()) "none" else "ok"}"
 
-            // 2. POST login form using clientId as username, clientSecret as password
+            // 2. POST login form
+            val user = username.ifEmpty { clientId }
+            val pass = password.ifEmpty { clientSecret }
             val postConn = (URL("$base/index.php?route=/login").openConnection() as HttpURLConnection).apply {
                 requestMethod = "POST"
                 doOutput = true
@@ -109,23 +118,29 @@ class WebtreesApi(
                 setRequestProperty("User-Agent", "WebtreesApp/1.0")
                 if (initCookie.isNotEmpty()) setRequestProperty("Cookie", initCookie)
                 instanceFollowRedirects = false
-                val body = "username=${URLEncoder.encode(username.ifEmpty { clientId }, "UTF-8")}" +
-                    "&password=${URLEncoder.encode(password.ifEmpty { clientSecret }, "UTF-8")}" +
+                val body = "username=${URLEncoder.encode(user, "UTF-8")}" +
+                    "&password=${URLEncoder.encode(pass, "UTF-8")}" +
                     "&tree=&_token=${URLEncoder.encode(csrf, "UTF-8")}"
                 outputStream.write(body.toByteArray())
             }
-            if (postConn.responseCode in 300..399) {
-                val cookie = postConn.headerFields["Set-Cookie"]
-                    ?.map { it.substringBefore(";") }
-                    ?.firstOrNull { it.contains("_webtrees_session") || it.contains("webtrees") }
+            val postCode = postConn.responseCode
+            val newCookies = postConn.headerFields["Set-Cookie"]?.map { it.substringBefore(";") } ?: emptyList()
+            sessionDebug += " POST=$postCode nc=${newCookies.size}"
+            if (postCode in 300..399) {
+                // Try to find a session cookie; fall back to initial cookie if none set (non-rotating sessions)
+                val cookie = newCookies.firstOrNull { it.contains("_webtrees_session") || it.contains("webtrees") }
+                    ?: initCookie.takeIf { it.isNotEmpty() }
                 if (cookie != null) {
                     cachedSessionCookie = cookie
                     sessionExpiry = System.currentTimeMillis() + 55 * 60 * 1000
+                    sessionDebug += " OK"
                     return@withContext cachedSessionCookie
                 }
+                sessionDebug += " no_cookie"
             }
             null
         } catch (e: Exception) {
+            sessionDebug = "exception:${e.message?.take(40)}"
             Log.e("WebtreesApi", "getSessionCookie: ${e.message}")
             null
         }
@@ -147,11 +162,11 @@ class WebtreesApi(
             }
             val code = conn.responseCode
             if (code == HttpURLConnection.HTTP_OK) {
-                Pair(BitmapFactory.decodeStream(conn.inputStream), "$cookieStatus http=$code OK")
+                Pair(BitmapFactory.decodeStream(conn.inputStream), "login:$sessionDebug http=$code OK")
             } else {
-                Pair(null, "$cookieStatus http=$code")
+                Pair(null, "login:$sessionDebug http=$code")
             }
-        } catch (e: Exception) { Pair(null, "exception: ${e.message?.take(60)}") }
+        } catch (e: Exception) { Pair(null, "login:$sessionDebug exc:${e.message?.take(40)}") }
     }
 
     suspend fun getTrees(): List<Tree> = withContext(Dispatchers.IO) {

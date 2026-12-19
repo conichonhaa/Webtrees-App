@@ -60,6 +60,22 @@ class WebtreesApi(
         return JSONObject(conn.inputStream.bufferedReader().readText())
     }
 
+    private suspend fun getRawText(path: String, params: Map<String, String> = emptyMap()): String {
+        val token = getToken()
+        val query = if (params.isEmpty()) "" else "&" + params.entries.joinToString("&") {
+            "${URLEncoder.encode(it.key, "UTF-8")}=${URLEncoder.encode(it.value, "UTF-8")}"
+        }
+        val conn = (URL(apiUrl(path) + query).openConnection() as HttpURLConnection).apply {
+            requestMethod = "GET"
+            connectTimeout = 10000
+            readTimeout = 15000
+            setRequestProperty("Authorization", "Bearer $token")
+            setRequestProperty("User-Agent", "WebtreesApp/1.0")
+        }
+        return try { conn.inputStream.bufferedReader().readText() }
+        catch (e: Exception) { "ERROR ${conn.responseCode}: ${e.message}" }
+    }
+
     suspend fun downloadBitmap(url: String): Bitmap? = withContext(Dispatchers.IO) {
         try {
             val token = getToken()
@@ -299,22 +315,15 @@ class WebtreesApi(
             }
         }
 
-        // Build debug info for in-app display
-        val docs = json.optJSONArray("documents")
+        // Build debug info: fetch raw GEDCOM to look for OBJE links
+        val gedcom = getRawText("/api/get-record", mapOf("tree" to tree, "xref" to xref, "format" to "gedcom"))
+        val objeLines = gedcom.lines().filter { it.contains("OBJE") }.take(5)
         val dbg = buildString {
-            val srcCount = sources?.length() ?: 0
-            appendLine("sourceDescriptions: $srcCount")
-            appendLine("=== documents: ${docs?.length() ?: 0} ===")
-            if (docs != null && docs.length() > 0) {
-                for (i in 0 until minOf(docs.length(), 3)) {
-                    val d = docs.getJSONObject(i)
-                    appendLine("doc[$i] keys=${d.keys().asSequence().joinToString()}")
-                    d.keys().asSequence().forEach { k ->
-                        appendLine("  $k=${d.opt(k)?.toString()?.take(80)}")
-                    }
-                }
-            }
-            appendLine("photoUrl=$photoUrl")
+            appendLine("=== GEDCOM OBJE lines ===")
+            if (objeLines.isEmpty()) appendLine("(aucun tag OBJE)")
+            else objeLines.forEach { appendLine(it.trim()) }
+            appendLine("=== GEDCOM first 300 chars ===")
+            appendLine(gedcom.take(300))
         }
 
         return Person(xref, tree, givenName, surname, birthDate, birthPlace, deathDate, deathPlace, gender,

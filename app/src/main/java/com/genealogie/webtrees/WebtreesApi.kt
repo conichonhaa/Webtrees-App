@@ -20,7 +20,7 @@ class WebtreesApi(
 ) {
     private var cachedToken: String? = null
     private var tokenExpiry: Long = 0
-    private var cachedSessionCookie: String? = null
+    private var cachedSessionCookies: Map<String, String>? = null
     private var sessionExpiry: Long = 0
     var sessionDebug = "not_tried"
 
@@ -81,98 +81,110 @@ class WebtreesApi(
         catch (e: Exception) { "ERROR ${conn.responseCode}: ${e.message}" }
     }
 
-    private suspend fun getSessionCookie(): String? = withContext(Dispatchers.IO) {
-        if (cachedSessionCookie != null && System.currentTimeMillis() < sessionExpiry) {
-            sessionDebug = "cached"
-            return@withContext cachedSessionCookie
+    private fun openWeb(url: String, cookies: Map<String, String>): HttpURLConnection =
+        (URL(url).openConnection() as HttpURLConnection).apply {
+            connectTimeout = 10000
+            readTimeout = 20000
+            instanceFollowRedirects = false
+            setRequestProperty("User-Agent", "WebtreesApp/1.0")
+            setRequestProperty("Cache-Control", "no-cache")
+            setRequestProperty("Pragma", "no-cache")
+            if (cookies.isNotEmpty()) {
+                setRequestProperty("Cookie", cookies.entries.joinToString("; ") { "${it.key}=${it.value}" })
+            }
         }
-        try {
-            val base = siteUrl.trimEnd('/')
-            // 1. GET login page for CSRF token and initial session cookie
-            val getConn = (URL("$base/index.php?route=/login").openConnection() as HttpURLConnection).apply {
-                requestMethod = "GET"
-                connectTimeout = 10000
-                readTimeout = 10000
-                setRequestProperty("User-Agent", "WebtreesApp/1.0")
-                instanceFollowRedirects = false
-            }
-            val getCode = try { getConn.responseCode } catch (e: Exception) { -1 }
-            val html = try { getConn.inputStream.bufferedReader().readText() } catch (e: Exception) { "" }
-            val csrfInput = Regex("""<input[^>]*name=["'](_csrf|_token)["'][^>]*>""").find(html)
-            val csrfName = csrfInput?.groupValues?.get(1) ?: "_csrf"
-            val csrf = csrfInput?.value?.let { Regex("""value=["']([^"']*)["']""").find(it)?.groupValues?.get(1) } ?: ""
-            val initCookie = getConn.headerFields["Set-Cookie"]
-                ?.joinToString("; ") { it.substringBefore(";") } ?: ""
-            sessionDebug = "GET=$getCode csrf=${if (csrf.isEmpty()) "EMPTY" else "ok($csrfName)"} ic=${if (initCookie.isEmpty()) "none" else "ok"} user=${if (username.isEmpty()) "EMPTY" else "set"}"
 
-            // 2. POST login form
-            val user = username.ifEmpty { clientId }
-            val pass = password.ifEmpty { clientSecret }
-            val postConn = (URL("$base/index.php?route=/login").openConnection() as HttpURLConnection).apply {
-                requestMethod = "POST"
-                doOutput = true
-                connectTimeout = 10000
-                readTimeout = 10000
-                setRequestProperty("Content-Type", "application/x-www-form-urlencoded")
-                setRequestProperty("User-Agent", "WebtreesApp/1.0")
-                if (initCookie.isNotEmpty()) setRequestProperty("Cookie", initCookie)
-                instanceFollowRedirects = false
-                val body = "username=${URLEncoder.encode(user, "UTF-8")}" +
-                    "&password=${URLEncoder.encode(pass, "UTF-8")}" +
-                    "&url=&$csrfName=${URLEncoder.encode(csrf, "UTF-8")}"
-                outputStream.write(body.toByteArray())
+    // Later Set-Cookie headers win, so a regenerated session id replaces the old one
+    private fun storeCookies(jar: MutableMap<String, String>, conn: HttpURLConnection) {
+        conn.headerFields["Set-Cookie"]?.forEach { header ->
+            val pair = header.substringBefore(";")
+            val name = pair.substringBefore("=").trim()
+            if (name.isNotEmpty()) jar[name] = pair.substringAfter("=", "")
+        }
+    }
+
+    private suspend fun getSessionCookies(): Map<String, String>? = withContext(Dispatchers.IO) {
+        cachedSessionCookies?.let {
+            if (System.currentTimeMillis() < sessionExpiry) {
+                sessionDebug = "cached"
+                return@withContext it
             }
-            val postCode = postConn.responseCode
-            val postLoc = postConn.getHeaderField("Location") ?: ""
-            val newCookies = postConn.headerFields["Set-Cookie"]?.map { it.substringBefore(";") } ?: emptyList()
-            val loginOk = postCode in 300..399 && !postLoc.contains("login", ignoreCase = true)
-            sessionDebug += " POST=$postCode loc=${postLoc.takeLast(30)} nc=${newCookies.size}"
-            if (postCode in 300..399) {
-                // Build combined cookie: all POST cookies (authenticated) + init cookies not overridden
-                val postNames = newCookies.map { it.substringBefore("=") }.toSet()
-                val initExtras = initCookie.split("; ")
-                    .filter { it.substringBefore("=") !in postNames && it.isNotEmpty() }
-                val combined = (newCookies + initExtras).joinToString("; ")
-                sessionDebug += " loginOk=$loginOk"
-                if (loginOk && combined.isNotEmpty()) {
-                    cachedSessionCookie = combined
-                    sessionExpiry = System.currentTimeMillis() + 55 * 60 * 1000
-                    sessionDebug += " OK"
-                    return@withContext cachedSessionCookie
+        }
+        val base = siteUrl.trimEnd('/')
+        val user = username.ifEmpty { clientId }
+        val pass = password.ifEmpty { clientSecret }
+        val jar = linkedMapOf<String, String>()
+        sessionDebug = "user=${if (username.isEmpty()) "EMPTY" else "set"}"
+        try {
+            // Second attempt reuses the session cookie webtrees issued on the first one,
+            // so the login page (and its CSRF token) belongs to that session
+            for (attempt in 1..2) {
+                val getConn = openWeb("$base/index.php?route=/login&_=${System.currentTimeMillis()}", jar)
+                val getCode = getConn.responseCode
+                val html = try { getConn.inputStream.bufferedReader().readText() } catch (e: Exception) { "" }
+                storeCookies(jar, getConn)
+                val csrfInput = Regex("""<input[^>]*name=["'](_csrf|_token)["'][^>]*>""").find(html)
+                val csrfName = csrfInput?.groupValues?.get(1) ?: "_csrf"
+                val csrf = csrfInput?.value?.let { Regex("""value=["']([^"']*)["']""").find(it)?.groupValues?.get(1) } ?: ""
+
+                val postConn = openWeb("$base/index.php?route=/login", jar).apply {
+                    requestMethod = "POST"
+                    doOutput = true
+                    setRequestProperty("Content-Type", "application/x-www-form-urlencoded")
+                    val body = "username=${URLEncoder.encode(user, "UTF-8")}" +
+                        "&password=${URLEncoder.encode(pass, "UTF-8")}" +
+                        "&url=&$csrfName=${URLEncoder.encode(csrf, "UTF-8")}"
+                    outputStream.write(body.toByteArray())
                 }
-                sessionDebug += " no_cookie"
+                val postCode = postConn.responseCode
+                val postLoc = postConn.getHeaderField("Location") ?: ""
+                storeCookies(jar, postConn)
+                val loginOk = postCode in 300..399 && !postLoc.contains("login", ignoreCase = true)
+                sessionDebug += "\n#$attempt GET=$getCode csrf=${if (csrf.isEmpty()) "EMPTY" else "ok"} " +
+                    "POST=$postCode loc=${postLoc.takeLast(25)} jar=${jar.keys} loginOk=$loginOk"
+                if (loginOk) {
+                    cachedSessionCookies = jar
+                    sessionExpiry = System.currentTimeMillis() + 55 * 60 * 1000
+                    return@withContext jar
+                }
             }
             null
         } catch (e: Exception) {
-            sessionDebug = "exception:${e.message?.take(40)}"
-            Log.e("WebtreesApi", "getSessionCookie: ${e.message}")
+            sessionDebug += "\nexception:${e.message?.take(60)}"
+            Log.e("WebtreesApi", "getSessionCookies: ${e.message}")
             null
         }
     }
 
     suspend fun downloadBitmap(url: String): Bitmap? = downloadBitmapWithStatus(url).first
 
+    // url is the webtrees media page; the signed thumbnail URL is read from its HTML
     suspend fun downloadBitmapWithStatus(url: String): Pair<Bitmap?, String> = withContext(Dispatchers.IO) {
         try {
-            val sessionCookie = getSessionCookie()
-            val token = getToken()
-            val conn = (URL(url).openConnection() as HttpURLConnection).apply {
-                requestMethod = "GET"
-                connectTimeout = 10000
-                readTimeout = 20000
-                instanceFollowRedirects = false
-                setRequestProperty("Authorization", "Bearer $token")
-                if (sessionCookie != null) setRequestProperty("Cookie", sessionCookie)
-                setRequestProperty("User-Agent", "WebtreesApp/1.0")
+            val cookies = getSessionCookies() ?: return@withContext Pair(null, "no session")
+            val pageConn = openWeb(url, cookies)
+            val pageCode = pageConn.responseCode
+            if (pageCode != HttpURLConnection.HTTP_OK) {
+                val loc = pageConn.getHeaderField("Location")?.takeLast(50) ?: ""
+                return@withContext Pair(null, "page http=$pageCode loc=$loc")
             }
-            val code = conn.responseCode
-            val ct = (conn.contentType ?: "?").take(30)
+            val html = pageConn.inputStream.bufferedReader().readText()
+            val imgTag = Regex("""<img\b[^>]*media-thumbnail[^>]*>""", RegexOption.IGNORE_CASE).find(html)?.value
+                ?: return@withContext Pair(null, "page ok, no thumbnail img (len=${html.length})")
+            val srcset = Regex("""srcset=["']([^"']+)["']""").find(imgTag)?.groupValues?.get(1)
+            val best = srcset?.split(",")?.lastOrNull()?.trim()?.substringBefore(" ")
+                ?: Regex("""\bsrc=["']([^"']+)["']""").find(imgTag)?.groupValues?.get(1)
+                ?: return@withContext Pair(null, "img without src")
+            val imgUrl = URL(URL(url), best.replace("&amp;", "&")).toString()
+
+            val imgConn = openWeb(imgUrl, cookies)
+            val code = imgConn.responseCode
+            val ct = (imgConn.contentType ?: "?").take(30)
             if (code == HttpURLConnection.HTTP_OK) {
-                val bm = BitmapFactory.decodeStream(conn.inputStream)
-                Pair(bm, "http=$code ct=$ct bm=${bm != null}")
+                val bm = BitmapFactory.decodeStream(imgConn.inputStream)
+                Pair(bm, "img http=$code ct=$ct bm=${bm != null}")
             } else {
-                val loc = conn.getHeaderField("Location")?.takeLast(50) ?: ""
-                Pair(null, "http=$code ct=$ct loc=$loc")
+                Pair(null, "img http=$code ct=$ct url=${imgUrl.takeLast(80)}")
             }
         } catch (e: Exception) { Pair(null, "exc:${e.message?.take(60)}") }
     }
@@ -407,8 +419,8 @@ class WebtreesApi(
                 .firstOrNull { it.trim().matches(Regex("1 OBJE @.+@")) }
                 ?.trim()?.substringAfter("@")?.substringBefore("@")
             if (firstObje != null) {
-                // Session cookie handles auth; no access_token in URL (would confuse API middleware)
-                photoUrl = "${siteUrl.trimEnd('/')}/index.php?route=/tree/${tree}/media-thumbnail/${firstObje}"
+                val route = URLEncoder.encode("/tree/$tree/media/$firstObje", "UTF-8")
+                photoUrl = "${siteUrl.trimEnd('/')}/index.php?route=$route"
             }
         }
         val dbg = ""

@@ -18,6 +18,8 @@ class WebtreesApi(
 ) {
     private var cachedToken: String? = null
     private var tokenExpiry: Long = 0
+    private var cachedSessionCookie: String? = null
+    private var sessionExpiry: Long = 0
 
     private fun apiUrl(path: String) = "$siteUrl/index.php?route=$path"
 
@@ -76,14 +78,67 @@ class WebtreesApi(
         catch (e: Exception) { "ERROR ${conn.responseCode}: ${e.message}" }
     }
 
+    private suspend fun getSessionCookie(): String? = withContext(Dispatchers.IO) {
+        if (cachedSessionCookie != null && System.currentTimeMillis() < sessionExpiry) {
+            return@withContext cachedSessionCookie
+        }
+        try {
+            val base = siteUrl.trimEnd('/')
+            // 1. GET login page for CSRF token and initial session cookie
+            val getConn = (URL("$base/index.php?route=/login").openConnection() as HttpURLConnection).apply {
+                requestMethod = "GET"
+                connectTimeout = 10000
+                readTimeout = 10000
+                setRequestProperty("User-Agent", "WebtreesApp/1.0")
+                instanceFollowRedirects = false
+            }
+            val html = try { getConn.inputStream.bufferedReader().readText() } catch (e: Exception) { "" }
+            val csrf = Regex("""name="_token"\s+value="([^"]+)"""").find(html)?.groupValues?.get(1) ?: ""
+            val initCookie = getConn.headerFields["Set-Cookie"]
+                ?.joinToString("; ") { it.substringBefore(";") } ?: ""
+
+            // 2. POST login form using clientId as username, clientSecret as password
+            val postConn = (URL("$base/index.php?route=/login").openConnection() as HttpURLConnection).apply {
+                requestMethod = "POST"
+                doOutput = true
+                connectTimeout = 10000
+                readTimeout = 10000
+                setRequestProperty("Content-Type", "application/x-www-form-urlencoded")
+                setRequestProperty("User-Agent", "WebtreesApp/1.0")
+                if (initCookie.isNotEmpty()) setRequestProperty("Cookie", initCookie)
+                instanceFollowRedirects = false
+                val body = "username=${URLEncoder.encode(clientId, "UTF-8")}" +
+                    "&password=${URLEncoder.encode(clientSecret, "UTF-8")}" +
+                    "&tree=&_token=${URLEncoder.encode(csrf, "UTF-8")}"
+                outputStream.write(body.toByteArray())
+            }
+            if (postConn.responseCode in 300..399) {
+                val cookie = postConn.headerFields["Set-Cookie"]
+                    ?.map { it.substringBefore(";") }
+                    ?.firstOrNull { it.contains("_webtrees_session") || it.contains("webtrees") }
+                if (cookie != null) {
+                    cachedSessionCookie = cookie
+                    sessionExpiry = System.currentTimeMillis() + 55 * 60 * 1000
+                    return@withContext cachedSessionCookie
+                }
+            }
+            null
+        } catch (e: Exception) {
+            Log.e("WebtreesApi", "getSessionCookie: ${e.message}")
+            null
+        }
+    }
+
     suspend fun downloadBitmap(url: String): Bitmap? = withContext(Dispatchers.IO) {
         try {
             val token = getToken()
+            val sessionCookie = getSessionCookie()
             val conn = (URL(url).openConnection() as HttpURLConnection).apply {
                 requestMethod = "GET"
                 connectTimeout = 10000
                 readTimeout = 20000
                 setRequestProperty("Authorization", "Bearer $token")
+                if (sessionCookie != null) setRequestProperty("Cookie", sessionCookie)
                 setRequestProperty("User-Agent", "WebtreesApp/1.0")
             }
             if (conn.responseCode == HttpURLConnection.HTTP_OK) {
@@ -322,8 +377,10 @@ class WebtreesApi(
                 .firstOrNull { it.trim().matches(Regex("1 OBJE @.+@")) }
                 ?.trim()?.substringAfter("@")?.substringBefore("@")
             if (firstObje != null) {
-                // Construct webtrees thumbnail URL - downloadBitmap will try it with Bearer token
-                photoUrl = "${siteUrl.trimEnd('/')}/index.php?route=/tree/${tree}/media-thumbnail/${firstObje}"
+                // Append access_token as URL param: the API middleware may intercept all routes
+                val token = getToken()
+                photoUrl = "${siteUrl.trimEnd('/')}/index.php?route=/tree/${tree}/media-thumbnail/${firstObje}" +
+                    "&access_token=${URLEncoder.encode(token, "UTF-8")}"
             }
         }
         val dbg = ""

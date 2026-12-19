@@ -55,6 +55,8 @@
                 android:layout_marginBottom="16dp"
                 android:scaleType="centerCrop"
                 android:visibility="gone"
+                android:contentDescription="Photo principale"
+                android:foreground="?attr/selectableItemBackground"
                 android:background="@drawable/circle_placeholder" />
 
             <!-- Nom -->
@@ -197,6 +199,42 @@
                 android:layout_height="wrap_content"
                 android:orientation="vertical"
                 android:visibility="gone" />
+
+            <!-- Photos -->
+            <androidx.cardview.widget.CardView
+                android:id="@+id/cardPhotos"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginBottom="12dp"
+                android:visibility="gone"
+                app:cardCornerRadius="8dp"
+                app:cardElevation="3dp">
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical"
+                    android:padding="16dp">
+                    <TextView
+                        android:id="@+id/textPhotosTitle"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:text="Photos"
+                        android:textSize="12sp"
+                        android:textColor="@android:color/darker_gray"
+                        android:textAllCaps="true" />
+                    <HorizontalScrollView
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="8dp"
+                        android:scrollbars="none">
+                        <LinearLayout
+                            android:id="@+id/rowPhotos"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:orientation="horizontal" />
+                    </HorizontalScrollView>
+                </LinearLayout>
+            </androidx.cardview.widget.CardView>
 
             <!-- Référence -->
             <androidx.cardview.widget.CardView

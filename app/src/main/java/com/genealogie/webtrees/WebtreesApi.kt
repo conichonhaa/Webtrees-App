@@ -5,11 +5,16 @@ import android.graphics.BitmapFactory
 import android.util.Base64
 import android.util.Log
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLEncoder
+import java.util.concurrent.ConcurrentHashMap
+
+data class MediaImage(val thumbnail: Bitmap, val fullUrl: String?)
 
 class WebtreesApi(
     private val siteUrl: String,
@@ -18,16 +23,21 @@ class WebtreesApi(
     private val username: String = "",
     private val password: String = ""
 ) {
-    private var cachedToken: String? = null
-    private var tokenExpiry: Long = 0
-    private var cachedSessionCookies: Map<String, String>? = null
-    private var sessionExpiry: Long = 0
+    // Shared across instances so each opened person page reuses the same token and web session
+    companion object {
+        private val tokenCache = ConcurrentHashMap<String, Pair<String, Long>>()
+        private val sessionCache = ConcurrentHashMap<String, Pair<Map<String, String>, Long>>()
+        private val sessionMutex = Mutex()
+    }
+
+    private val tokenKey = "$siteUrl|$clientId|$clientSecret"
+    private val sessionKey = "$siteUrl|$username|$password"
 
     private fun apiUrl(path: String) = "$siteUrl/index.php?route=$path"
 
     private suspend fun getToken(): String = withContext(Dispatchers.IO) {
-        if (cachedToken != null && System.currentTimeMillis() < tokenExpiry) {
-            return@withContext cachedToken!!
+        tokenCache[tokenKey]?.let { (token, expiry) ->
+            if (System.currentTimeMillis() < expiry) return@withContext token
         }
         val conn = (URL(apiUrl("/oauth/token")).openConnection() as HttpURLConnection).apply {
             requestMethod = "POST"
@@ -43,9 +53,9 @@ class WebtreesApi(
         val body = conn.inputStream.bufferedReader().readText()
         val json = JSONObject(body)
         val expiresIn = json.optLong("expires_in", 3600)
-        cachedToken = json.getString("access_token")
-        tokenExpiry = System.currentTimeMillis() + (expiresIn - 60) * 1000
-        cachedToken!!
+        val token = json.getString("access_token")
+        tokenCache[tokenKey] = token to System.currentTimeMillis() + (expiresIn - 60) * 1000
+        token
     }
 
     private suspend fun get(path: String, params: Map<String, String> = emptyMap()): JSONObject {
@@ -116,14 +126,20 @@ class WebtreesApi(
     }
 
     private suspend fun getSessionCookies(): Map<String, String>? = withContext(Dispatchers.IO) {
-        cachedSessionCookies?.let {
-            if (System.currentTimeMillis() < sessionExpiry) return@withContext it
+        sessionMutex.withLock {
+            sessionCache[sessionKey]?.let { (jar, expiry) ->
+                if (System.currentTimeMillis() < expiry) return@withContext jar
+            }
+            login()
         }
+    }
+
+    private fun login(): Map<String, String>? {
         val base = siteUrl.trimEnd('/')
         val user = username.ifEmpty { clientId }
         val pass = password.ifEmpty { clientSecret }
         val jar = linkedMapOf<String, String>()
-        try {
+        return try {
             // Second attempt reuses the session cookie webtrees issued on the first one,
             // so the login page (and its CSRF token) belongs to that session
             repeat(2) {
@@ -147,39 +163,75 @@ class WebtreesApi(
                 val postLoc = postConn.getHeaderField("Location") ?: ""
                 storeCookies(jar, postConn)
                 if (postCode in 300..399 && !postLoc.contains("login", ignoreCase = true)) {
-                    cachedSessionCookies = jar
-                    sessionExpiry = System.currentTimeMillis() + 55 * 60 * 1000
-                    return@withContext jar
+                    sessionCache[sessionKey] = jar to System.currentTimeMillis() + 55 * 60 * 1000
+                    return jar
                 }
             }
             null
         } catch (e: Exception) {
-            Log.e("WebtreesApi", "getSessionCookies: ${e.message}")
+            Log.e("WebtreesApi", "login: ${e.message}")
             null
         }
     }
 
-    // url is the webtrees media page; the signed thumbnail URL is read from its HTML
-    suspend fun downloadBitmap(url: String): Bitmap? = withContext(Dispatchers.IO) {
+    private fun mediaPageUrl(tree: String, objeXref: String): String =
+        "${siteUrl.trimEnd('/')}/index.php?route=${URLEncoder.encode("/tree/$tree/media/$objeXref", "UTF-8")}"
+
+    // Returns the final URL and HTML; drops an expired web session and logs in again once
+    private suspend fun fetchMediaPage(url: String): Pair<URL, String>? {
+        repeat(2) {
+            val cookies = getSessionCookies() ?: return null
+            val conn = openWebFollowing(url, cookies)
+            if (conn.responseCode != HttpURLConnection.HTTP_OK) return null
+            if (Regex("route=(%2F|/)login", RegexOption.IGNORE_CASE).containsMatchIn(conn.url.toString())) {
+                sessionCache.remove(sessionKey)
+                return@repeat
+            }
+            return conn.url to conn.inputStream.bufferedReader().readText()
+        }
+        return null
+    }
+
+    // Thumbnail URLs are signed by webtrees, so they are read from the media page HTML
+    suspend fun downloadMediaImage(tree: String, objeXref: String): MediaImage? = withContext(Dispatchers.IO) {
         try {
-            val cookies = getSessionCookies() ?: return@withContext null
-            val pageConn = openWebFollowing(url, cookies)
-            if (pageConn.responseCode != HttpURLConnection.HTTP_OK) return@withContext null
-            val pageUrl = pageConn.url
-            val html = pageConn.inputStream.bufferedReader().readText()
+            val (pageUrl, html) = fetchMediaPage(mediaPageUrl(tree, objeXref)) ?: return@withContext null
             val imgTag = Regex("""<img\b[^>]*media-thumbnail[^>]*>""", RegexOption.IGNORE_CASE)
                 .find(html)?.value ?: return@withContext null
             val srcset = Regex("""srcset=["']([^"']+)["']""").find(imgTag)?.groupValues?.get(1)
-            val best = srcset?.split(",")?.lastOrNull()?.trim()?.substringBefore(" ")
+            val thumbSrc = srcset?.split(",")?.firstOrNull()?.trim()?.substringBefore(" ")
                 ?: Regex("""\bsrc=["']([^"']+)["']""").find(imgTag)?.groupValues?.get(1)
                 ?: return@withContext null
-            val imgConn = openWebFollowing(URL(pageUrl, best.replace("&amp;", "&")).toString(), cookies)
-            if (imgConn.responseCode != HttpURLConnection.HTTP_OK) return@withContext null
-            BitmapFactory.decodeStream(imgConn.inputStream)
+            val cookies = getSessionCookies() ?: return@withContext null
+            val thumbConn = openWebFollowing(URL(pageUrl, thumbSrc.replace("&amp;", "&")).toString(), cookies)
+            if (thumbConn.responseCode != HttpURLConnection.HTTP_OK) return@withContext null
+            val thumbnail = decodeSampled(thumbConn.inputStream.readBytes(), 800) ?: return@withContext null
+            val fullHref = Regex("""href=["']([^"']*media-download[^"']*)["']""").find(html)?.groupValues?.get(1)
+            MediaImage(thumbnail, fullHref?.let { URL(pageUrl, it.replace("&amp;", "&")).toString() })
         } catch (e: Exception) {
-            Log.e("WebtreesApi", "downloadBitmap: ${e.message}")
+            Log.e("WebtreesApi", "downloadMediaImage($objeXref): ${e.message}")
             null
         }
+    }
+
+    suspend fun downloadFullImage(url: String, maxSize: Int): Bitmap? = withContext(Dispatchers.IO) {
+        try {
+            val cookies = getSessionCookies() ?: return@withContext null
+            val conn = openWebFollowing(url, cookies)
+            if (conn.responseCode != HttpURLConnection.HTTP_OK) return@withContext null
+            decodeSampled(conn.inputStream.readBytes(), maxSize)
+        } catch (e: Exception) {
+            Log.e("WebtreesApi", "downloadFullImage: ${e.message}")
+            null
+        }
+    }
+
+    private fun decodeSampled(bytes: ByteArray, maxSize: Int): Bitmap? {
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+        var sample = 1
+        while (maxOf(bounds.outWidth, bounds.outHeight) / (sample * 2) >= maxSize) sample *= 2
+        return BitmapFactory.decodeByteArray(bytes, 0, bytes.size, BitmapFactory.Options().apply { inSampleSize = sample })
     }
 
     suspend fun getTrees(): List<Tree> = withContext(Dispatchers.IO) {
@@ -217,7 +269,7 @@ class WebtreesApi(
             .map { arr.getJSONObject(it).getString("xref") }
             .distinct()
         xrefs
-            .map { getPersonDetail(tree, it, fetchPhoto = false) }
+            .map { getPersonDetail(tree, it, fetchMedia = false) }
             .filter { it.fullName.isNotEmpty() }
             .groupBy { "${it.fullName.replace(Regex("\\s+"), " ").trim()}|${it.birthDate}" }
             .map { (_, group) ->
@@ -232,12 +284,12 @@ class WebtreesApi(
             .sortedBy { it.fullName.replace(Regex("\\s+"), " ").trim() }
     }
 
-    suspend fun getPersonDetail(tree: String, xref: String, fetchPhoto: Boolean = true): Person = withContext(Dispatchers.IO) {
+    suspend fun getPersonDetail(tree: String, xref: String, fetchMedia: Boolean = true): Person = withContext(Dispatchers.IO) {
         val json = get("/api/get-record", mapOf("tree" to tree, "xref" to xref, "format" to "json"))
-        parsePerson(tree, xref, json, fetchPhoto)
+        parsePerson(tree, xref, json, fetchMedia)
     }
 
-    private suspend fun parsePerson(tree: String, xref: String, json: JSONObject, fetchPhoto: Boolean = true): Person {
+    private suspend fun parsePerson(tree: String, xref: String, json: JSONObject, fetchMedia: Boolean): Person {
         val persons = json.optJSONArray("persons") ?: return Person(xref, tree)
         if (persons.length() == 0) return Person(xref, tree)
 
@@ -348,77 +400,16 @@ class WebtreesApi(
             }
         }
 
-        // Extract first image URL from sourceDescriptions[]
-        var photoUrl: String? = null
-        val sources = json.optJSONArray("sourceDescriptions")
-        Log.d("WebtreesApi", "parsePerson($xref): sourceDescriptions count=${sources?.length() ?: 0}")
-        if (sources != null && sources.length() > 0) {
-            Log.d("WebtreesApi", "sourceDescriptions[0]=${sources.getJSONObject(0)}")
-        }
-        if (sources != null) {
-            for (i in 0 until sources.length()) {
-                val src = sources.getJSONObject(i)
-                val mediaType = src.optString("mediaType")
-                val about = src.optString("about")
-                // Also try "uri" and "resourceId" fields used by some versions
-                val uri = src.optString("uri").ifEmpty { src.optString("resourceId") }
-                val candidate = about.ifEmpty { uri }
-                Log.d("WebtreesApi", "  sd[$i] mediaType=$mediaType about=$about uri=$uri")
-                if (candidate.isEmpty()) continue
-                val isImage = mediaType.startsWith("image/") ||
-                    candidate.contains(Regex("\\.(jpe?g|png|gif|webp|bmp)", RegexOption.IGNORE_CASE)) ||
-                    candidate.contains("thumbnail") || candidate.contains("media-thumbnail") ||
-                    candidate.contains("media")
-                if (isImage) {
-                    photoUrl = if (candidate.startsWith("http")) candidate
-                               else "${siteUrl.trimEnd('/')}/${candidate.trimStart('/')}"
-                    Log.d("WebtreesApi", "  → photoUrl=$photoUrl")
-                    break
-                }
-            }
-        }
-        // Also check person.media[] for OBJE references to sourceDescriptions
-        if (photoUrl == null) {
-            val mediaRefs = p.optJSONArray("media")
-            if (mediaRefs != null && sources != null) {
-                for (i in 0 until mediaRefs.length()) {
-                    val ref = mediaRefs.getJSONObject(i)
-                    val sdId = ref.optJSONObject("description")?.optString("resource")
-                        ?.removePrefix("#")
-                    Log.d("WebtreesApi", "person.media[$i] sdId=$sdId")
-                    if (sdId != null) {
-                        for (j in 0 until sources.length()) {
-                            val src = sources.getJSONObject(j)
-                            if (src.optString("id") == sdId) {
-                                val about = src.optString("about")
-                                if (about.isNotEmpty()) {
-                                    photoUrl = if (about.startsWith("http")) about
-                                               else "${siteUrl.trimEnd('/')}/${about.trimStart('/')}"
-                                    Log.d("WebtreesApi", "  → photoUrl via media ref=$photoUrl")
-                                }
-                                break
-                            }
-                        }
-                    }
-                    if (photoUrl != null) break
-                }
-            }
-        }
-
-        // If photoUrl not found in sourceDescriptions, try GEDCOM OBJE xrefs (one extra call, only on detail view)
-        if (photoUrl == null && fetchPhoto) {
+        // GEDCOM-X sourceDescriptions are empty for media, so read OBJE links from the GEDCOM record
+        val mediaXrefs = if (fetchMedia) {
             val gedcom = getRawText("/api/get-record", mapOf("tree" to tree, "xref" to xref, "format" to "gedcom"))
-            val firstObje = gedcom.lines()
-                .firstOrNull { it.trim().matches(Regex("1 OBJE @.+@")) }
-                ?.trim()?.substringAfter("@")?.substringBefore("@")
-            if (firstObje != null) {
-                val route = URLEncoder.encode("/tree/$tree/media/$firstObje", "UTF-8")
-                photoUrl = "${siteUrl.trimEnd('/')}/index.php?route=$route"
-            }
-        }
-        val dbg = ""
+            Regex("""^\s*\d+ OBJE @([^@]+)@""", RegexOption.MULTILINE).findAll(gedcom)
+                .map { it.groupValues[1] }
+                .distinct()
+                .toList()
+        } else emptyList()
 
         return Person(xref, tree, givenName, surname, birthDate, birthPlace, deathDate, deathPlace, gender,
-            marriages, parents, children, photoUrl, dbg)
+            marriages, parents, children, mediaXrefs)
     }
 }

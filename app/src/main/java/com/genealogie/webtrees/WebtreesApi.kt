@@ -154,12 +154,11 @@ class WebtreesApi(
     suspend fun downloadBitmapWithStatus(url: String): Pair<Bitmap?, String> = withContext(Dispatchers.IO) {
         try {
             val sessionCookie = getSessionCookie()
-            val cookieStatus = if (sessionCookie != null) "cookie=OK" else "cookie=null"
             val conn = (URL(url).openConnection() as HttpURLConnection).apply {
                 requestMethod = "GET"
                 connectTimeout = 10000
                 readTimeout = 20000
-                setRequestProperty("Authorization", "Bearer ${getToken()}")
+                instanceFollowRedirects = false
                 if (sessionCookie != null) setRequestProperty("Cookie", sessionCookie)
                 setRequestProperty("User-Agent", "WebtreesApp/1.0")
             }
@@ -169,7 +168,8 @@ class WebtreesApi(
                 val bm = BitmapFactory.decodeStream(conn.inputStream)
                 Pair(bm, "http=$code ct=$ct bm=${bm != null}")
             } else {
-                Pair(null, "http=$code ct=$ct")
+                val loc = conn.getHeaderField("Location")?.takeLast(60) ?: ""
+                Pair(null, "http=$code ct=$ct loc=$loc")
             }
         } catch (e: Exception) { Pair(null, "exc:${e.message?.take(60)}") }
     }
@@ -404,10 +404,8 @@ class WebtreesApi(
                 .firstOrNull { it.trim().matches(Regex("1 OBJE @.+@")) }
                 ?.trim()?.substringAfter("@")?.substringBefore("@")
             if (firstObje != null) {
-                // Append access_token as URL param: the API middleware may intercept all routes
-                val token = getToken()
-                photoUrl = "${siteUrl.trimEnd('/')}/index.php?route=/tree/${tree}/media-thumbnail/${firstObje}" +
-                    "&access_token=${URLEncoder.encode(token, "UTF-8")}"
+                // Session cookie handles auth; no access_token in URL (would confuse API middleware)
+                photoUrl = "${siteUrl.trimEnd('/')}/index.php?route=/tree/${tree}/media-thumbnail/${firstObje}"
             }
         }
         val dbg = ""

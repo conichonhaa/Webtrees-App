@@ -124,15 +124,17 @@ class WebtreesApi(
                 outputStream.write(body.toByteArray())
             }
             val postCode = postConn.responseCode
+            val postLoc = postConn.getHeaderField("Location") ?: ""
             val newCookies = postConn.headerFields["Set-Cookie"]?.map { it.substringBefore(";") } ?: emptyList()
-            sessionDebug += " POST=$postCode nc=${newCookies.size}"
+            val loginOk = postCode in 300..399 && !postLoc.contains("login", ignoreCase = true)
+            sessionDebug += " POST=$postCode loc=${postLoc.takeLast(30)} nc=${newCookies.size}"
             if (postCode in 300..399) {
                 // Build combined cookie: all POST cookies (authenticated) + init cookies not overridden
                 val postNames = newCookies.map { it.substringBefore("=") }.toSet()
                 val initExtras = initCookie.split("; ")
                     .filter { it.substringBefore("=") !in postNames && it.isNotEmpty() }
                 val combined = (newCookies + initExtras).joinToString("; ")
-                sessionDebug += " names=${newCookies.map { it.substringBefore("=") }}"
+                sessionDebug += " loginOk=$loginOk"
                 if (combined.isNotEmpty()) {
                     cachedSessionCookie = combined
                     sessionExpiry = System.currentTimeMillis() + 55 * 60 * 1000

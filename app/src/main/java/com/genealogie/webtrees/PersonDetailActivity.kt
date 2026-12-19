@@ -1,5 +1,6 @@
 package com.genealogie.webtrees
 
+import android.app.AlertDialog
 import android.os.Bundle
 import android.view.View
 import android.widget.ImageView
@@ -61,6 +62,12 @@ class PersonDetailActivity : AppCompatActivity() {
             try {
                 val person = api.getPersonDetail(tree, xref)
                 displayPerson(person)
+                // DEBUG: show photo info in dialog
+                AlertDialog.Builder(this@PersonDetailActivity)
+                    .setTitle("DEBUG Photo")
+                    .setMessage(person.debugPhoto)
+                    .setPositiveButton("OK", null)
+                    .show()
                 // Load photo in background after main content is shown
                 person.photoUrl?.let { url ->
                     val bitmap = api.downloadBitmap(url)

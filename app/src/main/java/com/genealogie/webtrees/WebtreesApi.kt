@@ -299,7 +299,25 @@ class WebtreesApi(
             }
         }
 
+        // Build debug info for in-app display
+        val dbg = buildString {
+            val srcCount = sources?.length() ?: 0
+            appendLine("sourceDescriptions: $srcCount")
+            if (sources != null && srcCount > 0) {
+                for (i in 0 until minOf(srcCount, 3)) {
+                    val sd = sources.getJSONObject(i)
+                    appendLine("sd[$i] keys=${sd.keys().asSequence().joinToString()}")
+                    appendLine("  mediaType=${sd.optString("mediaType")}")
+                    appendLine("  about=${sd.optString("about")}")
+                    appendLine("  uri=${sd.optString("uri")}")
+                    appendLine("  id=${sd.optString("id")}")
+                }
+            }
+            appendLine("person.media count=${p.optJSONArray("media")?.length() ?: 0}")
+            appendLine("photoUrl=$photoUrl")
+        }
+
         return Person(xref, tree, givenName, surname, birthDate, birthPlace, deathDate, deathPlace, gender,
-            marriages, parents, children, photoUrl)
+            marriages, parents, children, photoUrl, dbg)
     }
 }

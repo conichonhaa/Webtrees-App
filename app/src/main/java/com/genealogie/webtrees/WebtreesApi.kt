@@ -113,7 +113,7 @@ class WebtreesApi(
         xrefs
             .map { getPersonDetail(tree, it) }
             .filter { it.fullName.isNotEmpty() }
-            .groupBy { "${it.fullName}|${it.birthDate}" }
+            .groupBy { "${it.fullName.replace(Regex("\\s+"), " ").trim()}|${it.birthDate}" }
             .map { (_, group) ->
                 group.maxByOrNull {
                     (if (it.gender.isNotEmpty()) 1 else 0) +
@@ -123,7 +123,7 @@ class WebtreesApi(
                     (if (it.marriages.isNotEmpty()) 1 else 0)
                 }!!
             }
-            .sortedBy { it.fullName }
+            .sortedBy { it.fullName.replace(Regex("\\s+"), " ").trim() }
     }
 
     suspend fun getPersonDetail(tree: String, xref: String): Person = withContext(Dispatchers.IO) {
@@ -301,8 +301,12 @@ class WebtreesApi(
 
         // Build debug info for in-app display
         val dbg = buildString {
+            appendLine("=== JSON top-level keys ===")
+            appendLine(json.keys().asSequence().joinToString())
+            appendLine("=== Person keys ===")
+            appendLine(p.keys().asSequence().joinToString())
             val srcCount = sources?.length() ?: 0
-            appendLine("sourceDescriptions: $srcCount")
+            appendLine("=== sourceDescriptions: $srcCount ===")
             if (sources != null && srcCount > 0) {
                 for (i in 0 until minOf(srcCount, 3)) {
                     val sd = sources.getJSONObject(i)

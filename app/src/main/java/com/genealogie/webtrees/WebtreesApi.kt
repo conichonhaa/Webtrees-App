@@ -154,11 +154,13 @@ class WebtreesApi(
     suspend fun downloadBitmapWithStatus(url: String): Pair<Bitmap?, String> = withContext(Dispatchers.IO) {
         try {
             val sessionCookie = getSessionCookie()
+            val token = getToken()
             val conn = (URL(url).openConnection() as HttpURLConnection).apply {
                 requestMethod = "GET"
                 connectTimeout = 10000
                 readTimeout = 20000
                 instanceFollowRedirects = false
+                setRequestProperty("Authorization", "Bearer $token")
                 if (sessionCookie != null) setRequestProperty("Cookie", sessionCookie)
                 setRequestProperty("User-Agent", "WebtreesApp/1.0")
             }
@@ -168,7 +170,7 @@ class WebtreesApi(
                 val bm = BitmapFactory.decodeStream(conn.inputStream)
                 Pair(bm, "http=$code ct=$ct bm=${bm != null}")
             } else {
-                val loc = conn.getHeaderField("Location")?.takeLast(60) ?: ""
+                val loc = conn.getHeaderField("Location")?.takeLast(50) ?: ""
                 Pair(null, "http=$code ct=$ct loc=$loc")
             }
         } catch (e: Exception) { Pair(null, "exc:${e.message?.take(60)}") }

@@ -15,4 +15,7 @@
     <color name="text_secondary">#666666</color>
     <color name="text_hint">#999999</color>
     <color name="divider">#E0E0E0</color>
+    <color name="avatar_male">#4F7DDB</color>
+    <color name="avatar_female">#D9577A</color>
+    <color name="avatar_unknown">#8E7CC3</color>
 </resources>

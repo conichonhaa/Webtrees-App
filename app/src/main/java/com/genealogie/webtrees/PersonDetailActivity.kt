@@ -2,6 +2,7 @@ package com.genealogie.webtrees
 
 import android.app.Dialog
 import android.content.Intent
+import android.content.res.ColorStateList
 import android.graphics.Bitmap
 import android.graphics.Color
 import android.graphics.Outline
@@ -19,12 +20,14 @@ import android.widget.LinearLayout
 import android.widget.ProgressBar
 import android.widget.TextView
 import androidx.appcompat.app.AppCompatActivity
-import androidx.cardview.widget.CardView
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.RecyclerView
 import androidx.viewpager2.widget.ViewPager2
+import com.google.android.material.appbar.AppBarLayout
 import com.google.android.material.appbar.MaterialToolbar
+import com.google.android.material.card.MaterialCardView
+import com.google.android.material.imageview.ShapeableImageView
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
@@ -34,29 +37,31 @@ import kotlinx.coroutines.sync.withPermit
 
 class PersonDetailActivity : AppCompatActivity() {
 
-    private class CardLine(val text: String, val xref: String? = null)
-
     private class PhotoHolder(val image: ImageView) : RecyclerView.ViewHolder(image) {
         var job: Job? = null
     }
 
+    private lateinit var toolbar: MaterialToolbar
+    private lateinit var hero: View
     private lateinit var progressBar: ProgressBar
-    private lateinit var imagePhoto: ImageView
+    private lateinit var textError: TextView
+    private lateinit var imagePhoto: ShapeableImageView
+    private lateinit var textInitials: TextView
     private lateinit var textName: TextView
-    private lateinit var textGender: TextView
-    private lateinit var textBirth: TextView
-    private lateinit var textDeath: TextView
+    private lateinit var textLifespan: TextView
+    private lateinit var chipGender: TextView
     private lateinit var textXref: TextView
-    private lateinit var containerMarriages: LinearLayout
-    private lateinit var containerParents: LinearLayout
-    private lateinit var containerChildren: LinearLayout
-    private lateinit var cardPhotos: CardView
+    private lateinit var cardEvents: MaterialCardView
+    private lateinit var containerEvents: LinearLayout
+    private lateinit var cardFamily: MaterialCardView
+    private lateinit var containerFamily: LinearLayout
+    private lateinit var cardPhotos: MaterialCardView
     private lateinit var textPhotosTitle: TextView
     private lateinit var rowPhotos: LinearLayout
-    private lateinit var prefsManager: PreferencesManager
     private lateinit var api: WebtreesApi
     private lateinit var tree: String
     private lateinit var currentXref: String
+    private var personName = ""
 
     private val images = mutableListOf<MediaImage>()
     private val fullImages = object : LruCache<Int, Bitmap>((Runtime.getRuntime().maxMemory() / 8).toInt()) {
@@ -67,44 +72,55 @@ class PersonDetailActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_person_detail)
 
-        val toolbar = findViewById<MaterialToolbar>(R.id.toolbar)
-        setSupportActionBar(toolbar)
-        supportActionBar?.setDisplayHomeAsUpEnabled(true)
-        toolbar.setNavigationOnClickListener { finish() }
+        toolbar         = findViewById(R.id.toolbar)
+        hero            = findViewById(R.id.hero)
+        progressBar     = findViewById(R.id.progressBar)
+        textError       = findViewById(R.id.textError)
+        imagePhoto      = findViewById(R.id.imagePhoto)
+        textInitials    = findViewById(R.id.textInitials)
+        textName        = findViewById(R.id.textName)
+        textLifespan    = findViewById(R.id.textLifespan)
+        chipGender      = findViewById(R.id.chipGender)
+        textXref        = findViewById(R.id.textXref)
+        cardEvents      = findViewById(R.id.cardEvents)
+        containerEvents = findViewById(R.id.containerEvents)
+        cardFamily      = findViewById(R.id.cardFamily)
+        containerFamily = findViewById(R.id.containerFamily)
+        cardPhotos      = findViewById(R.id.cardPhotos)
+        textPhotosTitle = findViewById(R.id.textPhotosTitle)
+        rowPhotos       = findViewById(R.id.rowPhotos)
 
-        progressBar         = findViewById(R.id.progressBar)
-        imagePhoto          = findViewById(R.id.imagePhoto)
-        textName            = findViewById(R.id.textName)
-        textGender          = findViewById(R.id.textGender)
-        textBirth           = findViewById(R.id.textBirth)
-        textDeath           = findViewById(R.id.textDeath)
-        textXref            = findViewById(R.id.textXref)
-        containerMarriages  = findViewById(R.id.containerMarriages)
-        containerParents    = findViewById(R.id.containerParents)
-        containerChildren   = findViewById(R.id.containerChildren)
-        cardPhotos          = findViewById(R.id.cardPhotos)
-        textPhotosTitle     = findViewById(R.id.textPhotosTitle)
-        rowPhotos           = findViewById(R.id.rowPhotos)
+        toolbar.setNavigationOnClickListener { finish() }
+        // Fade the hero out while it collapses; the name moves to the toolbar once it is gone
+        findViewById<AppBarLayout>(R.id.appBar).addOnOffsetChangedListener(
+            AppBarLayout.OnOffsetChangedListener { bar, offset ->
+                val range = bar.totalScrollRange
+                if (range == 0) return@OnOffsetChangedListener
+                val fraction = -offset / range.toFloat()
+                hero.alpha = (1f - fraction * 1.3f).coerceIn(0f, 1f)
+                toolbar.title = if (fraction > 0.85f) personName else ""
+            }
+        )
+        imagePhoto.setOnClickListener { openViewer(0) }
 
         tree        = intent.getStringExtra("tree") ?: return
         currentXref = intent.getStringExtra("xref") ?: return
 
-        prefsManager = PreferencesManager(this)
-        val siteUrl      = prefsManager.getSiteUrl() ?: return
-        val clientId     = prefsManager.getOAuthClientId() ?: return
-        val clientSecret = prefsManager.getOAuthClientSecret() ?: return
+        val prefs        = PreferencesManager(this)
+        val siteUrl      = prefs.getSiteUrl() ?: return
+        val clientId     = prefs.getOAuthClientId() ?: return
+        val clientSecret = prefs.getOAuthClientSecret() ?: return
         api = WebtreesApi(siteUrl, clientId, clientSecret,
-            username = prefsManager.getUsername() ?: "",
-            password = prefsManager.getPassword() ?: "")
-
-        imagePhoto.setOnClickListener { openViewer(0) }
+            username = prefs.getUsername() ?: "",
+            password = prefs.getPassword() ?: "")
 
         progressBar.visibility = View.VISIBLE
         lifecycleScope.launch {
             val person = try {
                 api.getPersonDetail(tree, currentXref)
             } catch (e: Exception) {
-                textName.text = "Erreur : ${e.message}"
+                textError.text = "Impossible de charger la fiche.\n${e.message ?: ""}"
+                textError.visibility = View.VISIBLE
                 null
             } finally {
                 progressBar.visibility = View.GONE
@@ -114,6 +130,122 @@ class PersonDetailActivity : AppCompatActivity() {
                 loadMedia(person)
             }
         }
+    }
+
+    private fun displayPerson(person: Person) {
+        personName = person.fullName.ifEmpty { "Nom inconnu" }
+        textName.text = personName
+        textInitials.text = initials(personName)
+        textXref.text = "Réf. ${person.xref} · ${person.tree}"
+
+        val born = GedcomDate.year(person.birthDate)
+        val died = GedcomDate.year(person.deathDate)
+        val lifespan = when {
+            born != null && died != null -> "$born – $died"
+            born != null -> "${byGender(person.gender, "Né", "Née", "Né(e)")} en $born"
+            died != null -> "† $died"
+            else -> null
+        }
+        if (lifespan != null) {
+            textLifespan.text = lifespan
+            textLifespan.visibility = View.VISIBLE
+        }
+        if (person.gender.isNotEmpty()) {
+            chipGender.text = "${byGender(person.gender, "♂", "♀", "")}  ${person.gender}"
+            chipGender.visibility = View.VISIBLE
+        }
+
+        showEvents(person)
+        showFamily(person)
+    }
+
+    private fun showEvents(person: Person) {
+        if (person.birthDate.isNotEmpty() || person.birthPlace.isNotEmpty()) {
+            addEvent(R.drawable.ic_birth, "Naissance", person.birthDate, person.birthPlace)
+        }
+        for (marriage in person.marriages) {
+            val spouse = marriage.spouseName.ifEmpty { marriage.spouseXref }
+            val title = if (spouse.isNotEmpty()) "Mariage avec $spouse" else "Mariage"
+            addEvent(R.drawable.ic_heart, title, marriage.date, marriage.place, marriage.spouseXref)
+        }
+        if (person.deathDate.isNotEmpty() || person.deathPlace.isNotEmpty()) {
+            addEvent(R.drawable.ic_death, "Décès", person.deathDate, person.deathPlace)
+        }
+        if (containerEvents.childCount > 0) cardEvents.visibility = View.VISIBLE
+    }
+
+    private fun addEvent(icon: Int, title: String, date: String, place: String, target: String? = null) {
+        val row = layoutInflater.inflate(R.layout.item_event_row, containerEvents, false)
+        row.findViewById<ImageView>(R.id.icon).setImageResource(icon)
+        row.findViewById<TextView>(R.id.title).text = title
+        val formatted = GedcomDate.format(date)
+        row.findViewById<TextView>(R.id.subtitle).apply {
+            text = formatted
+            visibility = if (formatted.isEmpty()) View.GONE else View.VISIBLE
+        }
+        row.findViewById<TextView>(R.id.place).apply {
+            text = place
+            visibility = if (place.isEmpty()) View.GONE else View.VISIBLE
+        }
+        if (!target.isNullOrEmpty() && target != currentXref) {
+            row.findViewById<View>(R.id.chevron).visibility = View.VISIBLE
+            row.background = selectableBackground()
+            row.setOnClickListener { openPerson(target) }
+        }
+        containerEvents.addView(row)
+    }
+
+    private fun showFamily(person: Person) {
+        val parents = person.parents.filter { it.xref.isNotEmpty() }
+        val spouses = person.marriages
+            .filter { it.spouseXref.isNotEmpty() }
+            .distinctBy { it.spouseXref }
+            .map { PersonRef(it.spouseXref, it.spouseName, it.spouseGender) }
+        val children = person.children.filter { it.xref.isNotEmpty() }
+
+        if (parents.isNotEmpty()) {
+            addFamilyLabel("Parents")
+            parents.forEach { addPersonRow(it, byGender(it.gender, "Père", "Mère", "Parent")) }
+        }
+        if (spouses.isNotEmpty()) {
+            addFamilyLabel(if (spouses.size > 1) "Conjoints" else "Conjoint")
+            spouses.forEach { addPersonRow(it, byGender(it.gender, "Époux", "Épouse", "Conjoint")) }
+        }
+        if (children.isNotEmpty()) {
+            addFamilyLabel(if (children.size > 1) "Enfants (${children.size})" else "Enfant")
+            children.forEach { addPersonRow(it, byGender(it.gender, "Fils", "Fille", "Enfant")) }
+        }
+        if (containerFamily.childCount > 0) cardFamily.visibility = View.VISIBLE
+    }
+
+    private fun addFamilyLabel(label: String) {
+        containerFamily.addView(TextView(this).apply {
+            text = label
+            textSize = 12f
+            isAllCaps = true
+            letterSpacing = 0.05f
+            setTextColor(ContextCompat.getColor(context, R.color.text_hint))
+            setPadding(dp(16), dp(10), dp(16), dp(2))
+        })
+    }
+
+    private fun addPersonRow(ref: PersonRef, relation: String) {
+        val row = layoutInflater.inflate(R.layout.item_person_link, containerFamily, false)
+        val display = ref.name.ifEmpty { ref.xref }
+        row.findViewById<TextView>(R.id.avatar).apply {
+            text = initials(display)
+            backgroundTintList = ColorStateList.valueOf(ContextCompat.getColor(context,
+                when (ref.gender) {
+                    "Homme" -> R.color.avatar_male
+                    "Femme" -> R.color.avatar_female
+                    else    -> R.color.avatar_unknown
+                }))
+        }
+        row.findViewById<TextView>(R.id.name).text = display
+        row.findViewById<TextView>(R.id.relation).text = relation
+        row.contentDescription = "$relation : $display"
+        row.setOnClickListener { openPerson(ref.xref) }
+        containerFamily.addView(row)
     }
 
     private suspend fun loadMedia(person: Person) = coroutineScope {
@@ -128,6 +260,7 @@ class PersonDetailActivity : AppCompatActivity() {
             if (index == 0) {
                 imagePhoto.setImageBitmap(image.thumbnail)
                 imagePhoto.visibility = View.VISIBLE
+                textInitials.visibility = View.INVISIBLE
             }
             rowPhotos.addView(buildThumbnail(image, index))
             if (images.size > 1) {
@@ -138,10 +271,10 @@ class PersonDetailActivity : AppCompatActivity() {
     }
 
     private fun buildThumbnail(image: MediaImage, index: Int): ImageView {
-        val size = dp(96)
-        val corner = dp(6).toFloat()
+        val size = dp(104)
+        val corner = dp(12).toFloat()
         return ImageView(this).apply {
-            layoutParams = LinearLayout.LayoutParams(size, size).apply { marginEnd = dp(8) }
+            layoutParams = LinearLayout.LayoutParams(size, size).apply { marginEnd = dp(10) }
             scaleType = ImageView.ScaleType.CENTER_CROP
             setImageBitmap(image.thumbnail)
             contentDescription = "Photo ${index + 1}"
@@ -240,98 +373,18 @@ class PersonDetailActivity : AppCompatActivity() {
             .putExtra("xref", xref))
     }
 
-    private fun displayPerson(person: Person) {
-        supportActionBar?.title = person.fullName.ifEmpty { person.xref }
-        textName.text   = person.fullName.ifEmpty { "Nom inconnu" }
-        textGender.text = person.gender.ifEmpty { "Non renseigné" }
-        textXref.text   = "${person.xref} — ${person.tree}"
-
-        textBirth.text = buildString {
-            if (person.birthDate.isNotEmpty())  append(person.birthDate)
-            if (person.birthPlace.isNotEmpty()) append(" à ${person.birthPlace}")
-        }.ifEmpty { "Non renseigné" }
-
-        textDeath.text = buildString {
-            if (person.deathDate.isNotEmpty())  append(person.deathDate)
-            if (person.deathPlace.isNotEmpty()) append(" à ${person.deathPlace}")
-        }.ifEmpty { "Non renseigné" }
-
-        if (person.marriages.isNotEmpty()) {
-            containerMarriages.visibility = View.VISIBLE
-            for (marriage in person.marriages) {
-                containerMarriages.addView(buildSectionCard(
-                    title = "Mariage",
-                    lines = buildList {
-                        add(CardLine("Conjoint : ${marriage.spouseName.ifEmpty { marriage.spouseXref }}", marriage.spouseXref))
-                        if (marriage.date.isNotEmpty())  add(CardLine("Date : ${marriage.date}"))
-                        if (marriage.place.isNotEmpty()) add(CardLine("Lieu : ${marriage.place}"))
-                    }
-                ))
-            }
-        }
-
-        if (person.parents.isNotEmpty()) {
-            containerParents.visibility = View.VISIBLE
-            containerParents.addView(buildSectionCard(
-                title = "Parents",
-                lines = person.parents.map { CardLine(it.name.ifEmpty { it.xref }, it.xref) }
-            ))
-        }
-
-        if (person.children.isNotEmpty()) {
-            containerChildren.visibility = View.VISIBLE
-            containerChildren.addView(buildSectionCard(
-                title = "Enfants (${person.children.size})",
-                lines = person.children.map { CardLine(it.name.ifEmpty { it.xref }, it.xref) }
-            ))
-        }
+    private fun byGender(gender: String, male: String, female: String, other: String) = when (gender) {
+        "Homme" -> male
+        "Femme" -> female
+        else    -> other
     }
 
-    private fun buildSectionCard(title: String, lines: List<CardLine>): CardView {
-        val dp8  = dp(8)
-        val dp16 = dp(16)
-
-        val innerLayout = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp16, dp16, dp16, dp16)
-        }
-
-        innerLayout.addView(TextView(this).apply {
-            text = title.uppercase()
-            textSize = 12f
-            setTextColor(Color.GRAY)
-            setPadding(0, 0, 0, dp8)
-        })
-
-        for (line in lines) {
-            val target = line.xref?.takeIf { it.isNotEmpty() }
-            innerLayout.addView(TextView(this).apply {
-                textSize = 16f
-                if (target != null) {
-                    text = "${line.text}  ›"
-                    setTextColor(ContextCompat.getColor(context, R.color.purple_500))
-                    minHeight = dp(40)
-                    gravity = Gravity.CENTER_VERTICAL
-                    background = selectableBackground()
-                    setOnClickListener { openPerson(target) }
-                } else {
-                    text = line.text
-                    setTextColor(Color.BLACK)
-                    setPadding(0, 0, 0, dp8 / 2)
-                }
-            })
-        }
-
-        val params = LinearLayout.LayoutParams(
-            LinearLayout.LayoutParams.MATCH_PARENT,
-            LinearLayout.LayoutParams.WRAP_CONTENT
-        ).apply { setMargins(0, 0, 0, dp(12)) }
-
-        return CardView(this).apply {
-            radius = dp8.toFloat()
-            cardElevation = dp8 * 0.375f
-            layoutParams = params
-            addView(innerLayout)
+    private fun initials(name: String): String {
+        val words = name.split(Regex("\\s+")).filter { it.isNotEmpty() && it[0].isLetter() }
+        return when (words.size) {
+            0 -> "?"
+            1 -> words[0].take(1).uppercase()
+            else -> (words.first().take(1) + words.last().take(1)).uppercase()
         }
     }
 

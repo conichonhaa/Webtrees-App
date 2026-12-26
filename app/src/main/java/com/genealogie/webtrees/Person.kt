@@ -1,12 +1,13 @@
 package com.genealogie.webtrees
 
-data class PersonRef(val xref: String, val name: String)
+data class PersonRef(val xref: String, val name: String, val gender: String = "")
 
 data class Marriage(
     val date: String = "",
     val place: String = "",
     val spouseXref: String = "",
-    val spouseName: String = ""
+    val spouseName: String = "",
+    val spouseGender: String = ""
 )
 
 data class Person(
@@ -26,4 +27,3 @@ data class Person(
 ) {
     val fullName: String get() = "$givenName $surname".trim()
 }
-

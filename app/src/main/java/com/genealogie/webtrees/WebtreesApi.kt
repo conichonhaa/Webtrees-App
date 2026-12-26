@@ -289,12 +289,19 @@ class WebtreesApi(
         parsePerson(tree, xref, json, fetchMedia)
     }
 
+    private fun genderLabel(person: JSONObject): String = when (person.optJSONObject("gender")?.optString("type")) {
+        "http://gedcomx.org/Male"   -> "Homme"
+        "http://gedcomx.org/Female" -> "Femme"
+        else -> ""
+    }
+
     private suspend fun parsePerson(tree: String, xref: String, json: JSONObject, fetchMedia: Boolean): Person {
         val persons = json.optJSONArray("persons") ?: return Person(xref, tree)
         if (persons.length() == 0) return Person(xref, tree)
 
-        // Build a name map for all persons in the response (id -> full name)
+        // Names and genders of every person in the response (target and relatives)
         val nameMap = mutableMapOf<String, String>()
+        val genderMap = mutableMapOf<String, String>()
         for (i in 0 until persons.length()) {
             val person = persons.getJSONObject(i)
             val id = person.optString("id")
@@ -303,7 +310,10 @@ class WebtreesApi(
                 ?.optJSONArray("nameForms")
                 ?.optJSONObject(0)
                 ?.optString("fullText") ?: ""
-            if (id.isNotEmpty()) nameMap[id] = fullText
+            if (id.isNotEmpty()) {
+                nameMap[id] = fullText
+                genderMap[id] = genderLabel(person)
+            }
         }
 
         // Find the target person by xref
@@ -336,11 +346,7 @@ class WebtreesApi(
             }
         }
 
-        val gender = when (p.optJSONObject("gender")?.optString("type")) {
-            "http://gedcomx.org/Male"   -> "Homme"
-            "http://gedcomx.org/Female" -> "Femme"
-            else -> ""
-        }
+        val gender = genderLabel(p)
 
         var birthDate = ""; var birthPlace = ""
         var deathDate = ""; var deathPlace = ""
@@ -386,15 +392,15 @@ class WebtreesApi(
                                 }
                             }
                         }
-                        marriages.add(Marriage(marDate, marPlace, spouseXref, spouseName))
+                        marriages.add(Marriage(marDate, marPlace, spouseXref, spouseName, genderMap[spouseXref] ?: ""))
                     }
                     type.contains("ParentChild") && p2 == xref -> {
                         val parentName = nameMap[p1] ?: p1
-                        if (p1.isNotEmpty()) parents.add(PersonRef(p1, parentName))
+                        if (p1.isNotEmpty()) parents.add(PersonRef(p1, parentName, genderMap[p1] ?: ""))
                     }
                     type.contains("ParentChild") && p1 == xref -> {
                         val childName = nameMap[p2] ?: p2
-                        if (p2.isNotEmpty()) children.add(PersonRef(p2, childName))
+                        if (p2.isNotEmpty()) children.add(PersonRef(p2, childName, genderMap[p2] ?: ""))
                     }
                 }
             }

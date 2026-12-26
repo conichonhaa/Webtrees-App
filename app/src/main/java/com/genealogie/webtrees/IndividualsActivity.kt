@@ -36,6 +36,7 @@ class IndividualsActivity : AppCompatActivity() {
         setSupportActionBar(toolbar)
         supportActionBar?.setDisplayHomeAsUpEnabled(true)
         toolbar.setNavigationOnClickListener { finish() }
+        AppNavigation.attach(this, findViewById(R.id.bottomNavigation))
 
         spinner      = findViewById(R.id.spinnerTree)
         searchInput  = findViewById(R.id.searchInput)

@@ -1,6 +1,5 @@
 package com.genealogie.webtrees
 
-import android.app.Dialog
 import android.content.Intent
 import android.content.res.ColorStateList
 import android.graphics.Bitmap
@@ -19,6 +18,7 @@ import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ProgressBar
 import android.widget.TextView
+import androidx.activity.OnBackPressedCallback
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.lifecycleScope
@@ -58,10 +58,16 @@ class PersonDetailActivity : AppCompatActivity() {
     private lateinit var cardPhotos: MaterialCardView
     private lateinit var textPhotosTitle: TextView
     private lateinit var rowPhotos: LinearLayout
+    private lateinit var viewerOverlay: FrameLayout
     private lateinit var api: WebtreesApi
     private lateinit var tree: String
     private lateinit var currentXref: String
     private var personName = ""
+
+    // Back closes the photo viewer before leaving the page
+    private val viewerBack = object : OnBackPressedCallback(false) {
+        override fun handleOnBackPressed() = closeViewer()
+    }
 
     private val images = mutableListOf<MediaImage>()
     private val fullImages = object : LruCache<Int, Bitmap>((Runtime.getRuntime().maxMemory() / 8).toInt()) {
@@ -89,8 +95,11 @@ class PersonDetailActivity : AppCompatActivity() {
         cardPhotos      = findViewById(R.id.cardPhotos)
         textPhotosTitle = findViewById(R.id.textPhotosTitle)
         rowPhotos       = findViewById(R.id.rowPhotos)
+        viewerOverlay   = findViewById(R.id.viewerOverlay)
+        onBackPressedDispatcher.addCallback(this, viewerBack)
 
         toolbar.setNavigationOnClickListener { finish() }
+        AppNavigation.attach(this, findViewById(R.id.bottomNavigation))
         // Fade the hero out while it collapses; the name moves to the toolbar once it is gone
         findViewById<AppBarLayout>(R.id.appBar).addOnOffsetChangedListener(
             AppBarLayout.OnOffsetChangedListener { bar, offset ->
@@ -289,10 +298,15 @@ class PersonDetailActivity : AppCompatActivity() {
         }
     }
 
+    private fun closeViewer() {
+        viewerOverlay.visibility = View.GONE
+        viewerOverlay.removeAllViews()
+        viewerBack.isEnabled = false
+    }
+
     private fun openViewer(start: Int) {
         if (images.isEmpty()) return
         val items = images.toList()
-        val dialog = Dialog(this, android.R.style.Theme_Black_NoTitleBar_Fullscreen)
 
         val counter = TextView(this).apply {
             setTextColor(Color.WHITE)
@@ -308,10 +322,10 @@ class PersonDetailActivity : AppCompatActivity() {
             setPadding(dp(16), dp(8), dp(16), dp(8))
             contentDescription = "Fermer"
             background = selectableBackground()
-            setOnClickListener { dialog.dismiss() }
+            setOnClickListener { closeViewer() }
         }
         val pager = ViewPager2(this).apply {
-            adapter = PhotoPagerAdapter(items) { dialog.dismiss() }
+            adapter = PhotoPagerAdapter(items) { closeViewer() }
             registerOnPageChangeCallback(object : ViewPager2.OnPageChangeCallback() {
                 override fun onPageSelected(position: Int) {
                     counter.text = "${position + 1} / ${items.size}"
@@ -320,15 +334,13 @@ class PersonDetailActivity : AppCompatActivity() {
         }
         val wrap = ViewGroup.LayoutParams.WRAP_CONTENT
         val match = ViewGroup.LayoutParams.MATCH_PARENT
-        val root = FrameLayout(this).apply {
-            setBackgroundColor(Color.BLACK)
-            addView(pager, FrameLayout.LayoutParams(match, match))
-            addView(counter, FrameLayout.LayoutParams(wrap, wrap, Gravity.TOP or Gravity.CENTER_HORIZONTAL))
-            addView(close, FrameLayout.LayoutParams(wrap, wrap, Gravity.TOP or Gravity.END))
-        }
-        dialog.setContentView(root)
+        viewerOverlay.removeAllViews()
+        viewerOverlay.addView(pager, FrameLayout.LayoutParams(match, match))
+        viewerOverlay.addView(counter, FrameLayout.LayoutParams(wrap, wrap, Gravity.TOP or Gravity.CENTER_HORIZONTAL))
+        viewerOverlay.addView(close, FrameLayout.LayoutParams(wrap, wrap, Gravity.TOP or Gravity.END))
         pager.setCurrentItem(start, false)
-        dialog.show()
+        viewerOverlay.visibility = View.VISIBLE
+        viewerBack.isEnabled = true
     }
 
     private inner class PhotoPagerAdapter(

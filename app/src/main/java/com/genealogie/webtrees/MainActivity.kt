@@ -28,6 +28,7 @@ class MainActivity : AppCompatActivity() {
     private var baseUrl: String = ""
     private var currentTreeId: String = "sorciers"
     private var cachedTrees: List<Tree> = emptyList()
+    private var webSection = R.id.nav_home
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -55,9 +56,25 @@ class MainActivity : AppCompatActivity() {
         setupBottomNavigation()
         setupBackPressHandler()
         loadWebtrees()
+        if (intent.getStringExtra(AppNavigation.EXTRA_SECTION) == AppNavigation.SECTION_PROFILE) goToReports()
 
         // Refresh tree list from API in background on every start
         refreshTreesFromApi()
+    }
+
+    // Reached from the bottom bar of the search or person screens
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        when (intent.getStringExtra(AppNavigation.EXTRA_SECTION)) {
+            AppNavigation.SECTION_HOME    -> goToHome()
+            AppNavigation.SECTION_PROFILE -> goToReports()
+        }
+    }
+
+    // Search screens are separate activities, so the web section is highlighted again on return
+    override fun onResume() {
+        super.onResume()
+        if (::bottomNavigation.isInitialized) bottomNavigation.menu.findItem(webSection)?.isChecked = true
     }
 
     private fun setupBackPressHandler() {
@@ -272,6 +289,8 @@ class MainActivity : AppCompatActivity() {
         // FORMAT EXACT: route=%2Ftree%2F[arbre]
         val homeUrl = "$baseUrl/index.php?route=%2Ftree%2F$currentTreeId"
         Log.d("MainActivity", "Loading URL: $homeUrl")
+        webSection = R.id.nav_home
+        bottomNavigation.menu.findItem(R.id.nav_home)?.isChecked = true
         webViewManager.loadUrl(homeUrl)
     }
 
@@ -319,6 +338,8 @@ class MainActivity : AppCompatActivity() {
         // Ma page personnelle
         val myPageUrl = "$baseUrl/index.php?route=%2Ftree%2F${currentTreeId}%2Fmy-page"
         Log.d("MainActivity", "My page URL: $myPageUrl")
+        webSection = R.id.nav_profile
+        bottomNavigation.menu.findItem(R.id.nav_profile)?.isChecked = true
         webViewManager.loadUrl(myPageUrl)
     }
 

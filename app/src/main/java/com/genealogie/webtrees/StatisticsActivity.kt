@@ -1,12 +1,9 @@
 package com.genealogie.webtrees
 
-import android.content.Intent
 import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
-import android.util.TypedValue
 import android.view.View
 import android.view.ViewGroup
-import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ProgressBar
 import android.widget.TextView
@@ -42,15 +39,13 @@ class StatisticsActivity : AppCompatActivity() {
         AppNavigation.attach(this, findViewById(R.id.bottomNavigation), R.id.nav_stats)
 
         val prefs = PreferencesManager(this)
-        val siteUrl = prefs.getSiteUrl()
-        val clientId = prefs.getOAuthClientId()
-        val clientSecret = prefs.getOAuthClientSecret()
+        val configuredApi = WebtreesApi.from(prefs)
         val defaultTree = prefs.getDefaultTree()
-        if (siteUrl.isNullOrEmpty() || clientId.isNullOrEmpty() || clientSecret.isNullOrEmpty() || defaultTree.isNullOrEmpty()) {
+        if (configuredApi == null || defaultTree.isNullOrEmpty()) {
             showMessage("Configurez le site, l'arbre et les identifiants API pour voir les statistiques")
             return
         }
-        api = WebtreesApi(siteUrl, clientId, clientSecret)
+        api = configuredApi
         tree = defaultTree
 
         toolbar.setOnMenuItemClickListener { item ->
@@ -66,7 +61,7 @@ class StatisticsActivity : AppCompatActivity() {
         showMessage("Lecture de l'arbre…")
         loading = lifecycleScope.launch {
             try {
-                val stats = api.getTreeStatistics(tree, refresh)
+                val stats = api.getTreeData(tree, refresh).stats
                 if (stats.individuals == 0) {
                     content.visibility = View.GONE
                     showMessage("Aucun individu visible dans cet arbre")
@@ -138,7 +133,7 @@ class StatisticsActivity : AppCompatActivity() {
     private fun showRecords(stats: TreeStats) {
         val container = emptied(R.id.containerRecords)
         fun add(icon: Int, title: String, person: StatPerson?, detail: (StatPerson) -> String) {
-            if (person != null) addRecord(container, icon, title, person.name, detail(person), person.xref)
+            if (person != null) container.addRecordRow(icon, title, person.name, detail(person)) { openPerson(person.xref) }
         }
         fun withAge(date: String, age: Int?) =
             listOfNotNull(GedcomDate.format(date), age?.let(::years)).joinToString(" · ")
@@ -153,12 +148,11 @@ class StatisticsActivity : AppCompatActivity() {
         stats.largestFamily?.takeIf { it.partners.isNotEmpty() }?.let { family ->
             val children = if (family.children > 1) "${family.children} enfants" else "1 enfant"
             val marriage = GedcomDate.format(family.marriage)
-            addRecord(
-                container, R.drawable.ic_family, "Famille la plus nombreuse",
+            container.addRecordRow(
+                R.drawable.ic_family, "Famille la plus nombreuse",
                 family.partners.joinToString(" + ") { it.name },
-                if (marriage.isEmpty()) children else "$children · mariage : $marriage",
-                family.partners.first().xref
-            )
+                if (marriage.isEmpty()) children else "$children · mariage : $marriage"
+            ) { openPerson(family.partners.first().xref) }
         }
     }
 
@@ -202,32 +196,7 @@ class StatisticsActivity : AppCompatActivity() {
         container.addView(row)
     }
 
-    private fun addRecord(container: LinearLayout, icon: Int, title: String, name: String, detail: String, xref: String) {
-        val row = layoutInflater.inflate(R.layout.item_event_row, container, false)
-        row.findViewById<ImageView>(R.id.icon).setImageResource(icon)
-        row.findViewById<TextView>(R.id.title).text = title
-        row.findViewById<TextView>(R.id.subtitle).apply {
-            text = name
-            setTextColor(ContextCompat.getColor(context, R.color.text_primary))
-            visibility = View.VISIBLE
-        }
-        row.findViewById<TextView>(R.id.place).apply {
-            text = detail
-            setCompoundDrawablesRelative(null, null, null, null)
-            visibility = if (detail.isEmpty()) View.GONE else View.VISIBLE
-        }
-        row.findViewById<View>(R.id.chevron).visibility = View.VISIBLE
-        val background = TypedValue()
-        theme.resolveAttribute(android.R.attr.selectableItemBackground, background, true)
-        row.setBackgroundResource(background.resourceId)
-        row.setOnClickListener {
-            startActivity(Intent(this, PersonDetailActivity::class.java)
-                .putExtra("tree", tree)
-                .putExtra("xref", xref)
-                .putExtra(AppNavigation.EXTRA_TAB, R.id.nav_stats))
-        }
-        container.addView(row)
-    }
+    private fun openPerson(xref: String) = AppNavigation.openPerson(this, tree, xref, R.id.nav_stats)
 
     private fun emptied(id: Int) = findViewById<LinearLayout>(id).apply { removeAllViews() }
 

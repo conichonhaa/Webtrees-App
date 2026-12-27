@@ -56,18 +56,25 @@ class MainActivity : AppCompatActivity() {
         setupBottomNavigation()
         setupBackPressHandler()
         loadWebtrees()
-        if (intent.getStringExtra(AppNavigation.EXTRA_SECTION) == AppNavigation.SECTION_PROFILE) goToReports()
 
         // Refresh tree list from API in background on every start
         refreshTreesFromApi()
     }
 
-    // Reached from the bottom bar of the search or person screens
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        when (intent.getStringExtra(AppNavigation.EXTRA_SECTION)) {
-            AppNavigation.SECTION_HOME    -> goToHome()
-            AppNavigation.SECTION_PROFILE -> goToReports()
+        openSection(intent, firstPage = false)
+    }
+
+    private fun openSection(intent: Intent, firstPage: Boolean) {
+        val section = intent.getStringExtra(AppNavigation.EXTRA_SECTION)
+        when {
+            section == AppNavigation.SECTION_PROFILE           -> goToReports()
+            section == AppNavigation.SECTION_SITE || firstPage -> goToHome()
+        }
+        when (section) {
+            AppNavigation.SECTION_SETTINGS -> showSettingsDialog()
+            AppNavigation.SECTION_API      -> showOAuthCredentialsDialog()
         }
     }
 
@@ -148,25 +155,9 @@ class MainActivity : AppCompatActivity() {
 
     private fun setupBottomNavigation() {
         bottomNavigation.setOnItemSelectedListener { item ->
-            when (item.itemId) {
-                R.id.nav_home -> {
-                    goToHome()
-                    true
-                }
-                R.id.nav_search -> {
-                    openApiScreen(IndividualsActivity::class.java)
-                    true
-                }
-                R.id.nav_stats -> {
-                    openApiScreen(StatisticsActivity::class.java)
-                    true
-                }
-                R.id.nav_profile -> {
-                    goToReports()
-                    true
-                }
-                else -> false
-            }
+            if (item.itemId == R.id.nav_profile) goToReports()
+            else AppNavigation.open(this, item.itemId)
+            true
         }
     }
 
@@ -180,7 +171,7 @@ class MainActivity : AppCompatActivity() {
         }
 
         baseUrl = normalizeUrl(siteUrl)
-        goToHome()
+        openSection(intent, firstPage = true)
     }
 
     private fun normalizeUrl(url: String): String {
@@ -301,15 +292,7 @@ class MainActivity : AppCompatActivity() {
         webViewManager.loadUrl(searchUrl)
     }
 
-    private fun openApiScreen(screen: Class<out AppCompatActivity>) {
-        if (!prefsManager.hasOAuthCredentials()) {
-            showOAuthCredentialsDialog(screen)
-            return
-        }
-        startActivity(Intent(this, screen))
-    }
-
-    private fun showOAuthCredentialsDialog(screen: Class<out AppCompatActivity> = IndividualsActivity::class.java) {
+    private fun showOAuthCredentialsDialog() {
         val layout = android.widget.LinearLayout(this).apply {
             orientation = android.widget.LinearLayout.VERTICAL
             setPadding(50, 20, 50, 20)
@@ -327,7 +310,7 @@ class MainActivity : AppCompatActivity() {
                 val secret = inputSecret.text.toString().trim()
                 if (id.isNotEmpty() && secret.isNotEmpty()) {
                     prefsManager.saveOAuthCredentials(id, secret)
-                    startActivity(Intent(this, screen))
+                    AppNavigation.open(this, R.id.nav_home)
                 }
             }
             .setNegativeButton("Annuler", null)
@@ -522,8 +505,9 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun navigateToSetup() {
-        val intent = Intent(this, SetupActivity::class.java)
-        startActivity(intent)
+        // Also closes the home screen underneath
+        startActivity(Intent(this, SetupActivity::class.java)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK))
         finish()
     }
 }

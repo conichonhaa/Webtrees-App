@@ -30,7 +30,17 @@ class WebtreesApi(
         private val tokenCache = ConcurrentHashMap<String, Pair<String, Long>>()
         private val sessionCache = ConcurrentHashMap<String, Pair<Map<String, String>, Long>>()
         private val sessionMutex = Mutex()
-        private val statsCache = ConcurrentHashMap<String, Pair<TreeStats, Long>>()
+        private val treeCache = ConcurrentHashMap<String, Pair<TreeData, Long>>()
+        private val treeMutex = Mutex()
+
+        // Null while the site or the API credentials are missing
+        fun from(prefs: PreferencesManager): WebtreesApi? {
+            val siteUrl = prefs.getSiteUrl()
+            if (siteUrl.isNullOrEmpty() || !prefs.hasOAuthCredentials()) return null
+            return WebtreesApi(siteUrl, prefs.getOAuthClientId()!!, prefs.getOAuthClientSecret()!!,
+                username = prefs.getUsername() ?: "",
+                password = prefs.getPassword() ?: "")
+        }
     }
 
     private val tokenKey = "$siteUrl|$clientId|$clientSecret"
@@ -291,22 +301,29 @@ class WebtreesApi(
             .sortedBy { it.fullName.replace(Regex("\\s+"), " ").trim() }
     }
 
-    // The API has no statistics or "list all" endpoint, so they are computed from the whole tree
-    suspend fun getTreeStatistics(tree: String, refresh: Boolean = false): TreeStats = withContext(Dispatchers.IO) {
-        val key = "$tokenKey|$tree"
-        if (!refresh) statsCache[key]?.let { (stats, expiry) ->
-            if (System.currentTimeMillis() < expiry) return@withContext stats
+    // The API has no statistics or "list all" endpoint, so the whole tree is read once and
+    // shared by the home and statistics screens
+    suspend fun getTreeData(tree: String, refresh: Boolean = false): TreeData = withContext(Dispatchers.IO) {
+        treeMutex.withLock {
+            val key = "$tokenKey|$tree"
+            if (!refresh) treeCache[key]?.let { (data, expiry) ->
+                if (System.currentTimeMillis() < expiry) return@withContext data
+            }
+            getToken()
+            val data = coroutineScope {
+                val individuals = async { allRecords(tree, "INDI") }
+                val families = async { allRecords(tree, "FAM") }
+                val sources = async { runCatching { allRecords(tree, "SOUR").size }.getOrNull() }
+                val repositories = async { runCatching { allRecords(tree, "REPO").size }.getOrNull() }
+                val records = individuals.await() + families.await()
+                TreeData(
+                    TreeStatistics.compute(records, sources.await(), repositories.await()),
+                    TreeStatistics.overview(records)
+                )
+            }
+            treeCache[key] = data to System.currentTimeMillis() + 30 * 60 * 1000
+            data
         }
-        getToken()
-        val stats = coroutineScope {
-            val individuals = async { allRecords(tree, "INDI") }
-            val families = async { allRecords(tree, "FAM") }
-            val sources = async { runCatching { allRecords(tree, "SOUR").size }.getOrNull() }
-            val repositories = async { runCatching { allRecords(tree, "REPO").size }.getOrNull() }
-            TreeStatistics.compute(individuals.await() + families.await(), sources.await(), repositories.await())
-        }
-        statsCache[key] = stats to System.currentTimeMillis() + 30 * 60 * 1000
-        stats
     }
 
     // General search matches the raw GEDCOM, and every record starts with "0 @X1@ TYPE":

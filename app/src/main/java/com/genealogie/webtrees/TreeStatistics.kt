@@ -11,7 +11,8 @@ data class StatPerson(
     val sex: String,
     val birth: String = "",
     val death: String = "",
-    val age: Int? = null
+    val age: Int? = null,
+    val deceased: Boolean = false
 )
 
 data class StatFamily(val partners: List<StatPerson>, val marriage: String, val children: Int)
@@ -42,11 +43,32 @@ data class TreeStats(
     val unknownSex: Int get() = individuals - males - females
 }
 
+enum class EventType { BIRTH, MARRIAGE, DEATH }
+
+data class TreeEvent(
+    val type: EventType, val day: Int, val month: Int, val year: Int,
+    val date: String, val people: List<StatPerson>
+)
+
+data class ModifiedPerson(val person: StatPerson, val date: String)
+
+data class PersonMedia(val person: StatPerson, val mediaXrefs: List<String>)
+
+data class TreeOverview(
+    val events: List<TreeEvent>,
+    val modified: List<ModifiedPerson>,
+    val media: List<PersonMedia>
+)
+
+data class TreeData(val stats: TreeStats, val overview: TreeOverview)
+
 object TreeStatistics {
 
     private val months = listOf("JAN", "FEB", "MAR", "APR", "MAY", "JUN", "JUL", "AUG", "SEP", "OCT", "NOV", "DEC")
     private val recordStart = Regex("""^0 @([^@]+)@ (\w+)""")
     private val gedcomDate = Regex("""(?:\b(\d{1,2}) )?(?:\b(${months.joinToString("|")}) )?\b(\d{3,4})\b""")
+    private val exactDate = Regex("""(\d{1,2}) (${months.joinToString("|")}) (\d{3,4})""")
+    private val deathTags = setOf("DEAT", "BURI", "CREM")
     private val pointer = Regex("""^\d+ OBJE @([^@]+)@""")
     private val unknownSurnames = setOf("", "@N.N.", "N.N.", "?", "...", "…")
 
@@ -61,12 +83,13 @@ object TreeStatistics {
 
     private class Indi(
         val xref: String, val name: String, val surnames: List<String>, val sex: String,
-        val birthRaw: String?, val birth: GDate?, val deathRaw: String?, val death: GDate?
+        val birthRaw: String?, val birth: GDate?, val deathRaw: String?, val death: GDate?,
+        val deceased: Boolean
     ) {
         val lifespan: Double get() = if (birth != null && death != null) death.days - birth.days else 0.0
         val age: Int? get() = if (birth != null && death != null) TreeStatistics.ageBetween(birth, death) else null
         fun toStat(withAge: Boolean = false) =
-            StatPerson(xref, name, sex, birthRaw ?: "", deathRaw ?: "", if (withAge) age else null)
+            StatPerson(xref, name, sex, birthRaw ?: "", deathRaw ?: "", if (withAge) age else null, deceased)
     }
 
     fun parseRecords(text: String): List<GedcomRecord> {
@@ -158,6 +181,52 @@ object TreeStatistics {
         )
     }
 
+    // Dated events, last modified persons and linked media, for the home screen
+    fun overview(records: List<GedcomRecord>): TreeOverview {
+        val indiRecords = records.filter { it.type == "INDI" }
+        val people = indiRecords.associate { it.xref to toIndi(it).toStat() }
+
+        val events = mutableListOf<TreeEvent>()
+        fun addEvent(type: EventType, raw: String?, persons: List<StatPerson>) {
+            if (raw == null || persons.isEmpty()) return
+            val date = parseExactDate(raw) ?: return
+            events.add(TreeEvent(type, date.day, date.month, date.year, raw, persons))
+        }
+        for (person in people.values) {
+            addEvent(EventType.BIRTH, person.birth, listOf(person))
+            addEvent(EventType.DEATH, person.death, listOf(person))
+        }
+        for (family in records.filter { it.type == "FAM" }) {
+            val fs = facts(family)
+            val partners = fs.filter { it.tag == "HUSB" || it.tag == "WIFE" }
+                .mapNotNull { people[it.value.trim('@', ' ')] }
+            addEvent(EventType.MARRIAGE, fs.firstOrNull { it.tag == "MARR" }?.date, partners)
+        }
+
+        val modified = indiRecords.mapNotNull { record ->
+            val change = facts(record).firstOrNull { it.tag == "CHAN" } ?: return@mapNotNull null
+            val raw = change.date ?: return@mapNotNull null
+            val date = parseDate(raw) ?: return@mapNotNull null
+            val time = change.sub.firstOrNull { it.startsWith("3 TIME ") }?.substring(7).orEmpty()
+            Triple(date.key, time, ModifiedPerson(people.getValue(record.xref), raw))
+        }
+            .sortedWith(compareByDescending<Triple<Int, String, ModifiedPerson>> { it.first }.thenByDescending { it.second })
+            .take(5)
+            .map { it.third }
+
+        val media = indiRecords.mapNotNull { record ->
+            val xrefs = record.lines.mapNotNull { pointer.find(it)?.groupValues?.get(1) }.distinct()
+            if (xrefs.isEmpty()) null else PersonMedia(people.getValue(record.xref), xrefs)
+        }
+        return TreeOverview(events, modified, media)
+    }
+
+    // "ABT", "BEF" or month-only dates have no anniversary, nor do other calendars
+    private fun parseExactDate(raw: String): GDate? {
+        val m = exactDate.matchEntire(raw.removePrefix("@#DGREGORIAN@").trim()) ?: return null
+        return GDate(m.groupValues[3].toInt(), months.indexOf(m.groupValues[2]) + 1, m.groupValues[1].toInt())
+    }
+
     private fun average(people: List<Indi>): Int? =
         if (people.isEmpty()) null else Math.round(people.sumOf { it.age!! }.toDouble() / people.size).toInt()
 
@@ -196,7 +265,8 @@ object TreeStatistics {
             birthRaw = birthRaw,
             birth = birthRaw?.let(::parseDate),
             deathRaw = deathRaw,
-            death = deathRaw?.let(::parseDate)
+            death = deathRaw?.let(::parseDate),
+            deceased = fs.any { it.tag in deathTags }
         )
     }
 

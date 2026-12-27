@@ -1,6 +1,5 @@
 package com.genealogie.webtrees
 
-import android.content.Intent
 import android.os.Bundle
 import android.view.View
 import android.view.inputmethod.EditorInfo
@@ -14,6 +13,10 @@ import com.google.android.material.textfield.TextInputEditText
 import kotlinx.coroutines.launch
 
 class IndividualsActivity : AppCompatActivity() {
+
+    companion object {
+        const val EXTRA_QUERY = "query"
+    }
 
     private lateinit var spinner: Spinner
     private lateinit var searchInput: TextInputEditText
@@ -53,6 +56,8 @@ class IndividualsActivity : AppCompatActivity() {
             username = prefsManager.getUsername() ?: "",
             password = prefsManager.getPassword() ?: "")
 
+        // Typed on the home screen: searched as soon as the trees are known
+        searchInput.setText(intent.getStringExtra(EXTRA_QUERY).orEmpty())
         loadTrees()
 
         searchInput.setOnEditorActionListener { _, actionId, _ ->
@@ -83,6 +88,7 @@ class IndividualsActivity : AppCompatActivity() {
 
                 spinner.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
                     override fun onItemSelected(parent: AdapterView<*>, view: View?, pos: Int, id: Long) {
+                        if (trees[pos].name == selectedTree) return // initial selection
                         selectedTree = trees[pos].name
                         recyclerView.adapter = null
                         emptyText.text = "Tapez un nom pour rechercher"
@@ -97,6 +103,7 @@ class IndividualsActivity : AppCompatActivity() {
                 emptyText.text = "Tapez un nom pour rechercher"
                 emptyText.visibility = View.VISIBLE
             }
+            if (selectedTree.isNotEmpty() && intent.hasExtra(EXTRA_QUERY)) search()
         }
     }
 
@@ -122,10 +129,7 @@ class IndividualsActivity : AppCompatActivity() {
                 } else {
                     emptyText.visibility = View.GONE
                     recyclerView.adapter = PersonAdapter(results) { person ->
-                        val intent = Intent(this@IndividualsActivity, PersonDetailActivity::class.java)
-                        intent.putExtra("tree", person.tree)
-                        intent.putExtra("xref", person.xref)
-                        startActivity(intent)
+                        AppNavigation.openPerson(this@IndividualsActivity, person.tree, person.xref)
                     }
                 }
             } catch (e: Exception) {

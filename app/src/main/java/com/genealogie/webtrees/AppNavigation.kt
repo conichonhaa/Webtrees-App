@@ -4,16 +4,20 @@ import android.app.Activity
 import android.content.Intent
 import com.google.android.material.bottomnavigation.BottomNavigationView
 
-// Bottom bar for the screens opened on top of MainActivity: web sections go back to
-// MainActivity, search and statistics return to their screen if it is in the back stack
+// HomeActivity is always at the bottom of the back stack. The bottom bar returns to a
+// screen that is already open instead of stacking a second copy
 object AppNavigation {
-    const val EXTRA_SECTION = "nav_section"
-    const val SECTION_HOME = "home"
-    const val SECTION_PROFILE = "profile"
     const val EXTRA_TAB = "nav_tab"
 
+    // What MainActivity, the web view, has to show
+    const val EXTRA_SECTION = "nav_section"
+    const val SECTION_SITE = "site"
+    const val SECTION_PROFILE = "profile"
+    const val SECTION_SETTINGS = "settings"
+    const val SECTION_API = "api"
+
     // Person pages keep the tab they were opened from
-    fun currentTab(activity: Activity) = activity.intent.getIntExtra(EXTRA_TAB, R.id.nav_search)
+    private fun currentTab(activity: Activity) = activity.intent.getIntExtra(EXTRA_TAB, R.id.nav_search)
 
     fun attach(activity: Activity, bar: BottomNavigationView, tab: Int = currentTab(activity)) {
         bar.menu.findItem(tab)?.isChecked = true
@@ -24,24 +28,35 @@ object AppNavigation {
         bar.setOnItemReselectedListener { item -> open(activity, item.itemId) }
     }
 
-    private fun open(activity: Activity, itemId: Int) {
+    fun open(activity: Activity, itemId: Int) {
         when (itemId) {
-            R.id.nav_home    -> openMain(activity, SECTION_HOME)
-            R.id.nav_profile -> openMain(activity, SECTION_PROFILE)
-            R.id.nav_search  -> openScreen(activity, IndividualsActivity::class.java)
-            R.id.nav_stats   -> openScreen(activity, StatisticsActivity::class.java)
+            R.id.nav_home    -> openScreen(activity, HomeActivity::class.java)
+            R.id.nav_profile -> openWeb(activity, SECTION_PROFILE)
+            R.id.nav_search  -> openApiScreen(activity, IndividualsActivity::class.java)
+            R.id.nav_stats   -> openApiScreen(activity, StatisticsActivity::class.java)
         }
     }
 
-    private fun openMain(activity: Activity, section: String) {
-        activity.startActivity(Intent(activity, MainActivity::class.java)
-            .putExtra(EXTRA_SECTION, section)
-            .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP))
+    fun openWeb(activity: Activity, section: String) {
+        activity.startActivity(screenIntent(activity, MainActivity::class.java).putExtra(EXTRA_SECTION, section))
+    }
+
+    fun openPerson(activity: Activity, tree: String, xref: String, tab: Int = currentTab(activity)) {
+        activity.startActivity(Intent(activity, PersonDetailActivity::class.java)
+            .putExtra("tree", tree)
+            .putExtra("xref", xref)
+            .putExtra(EXTRA_TAB, tab))
+    }
+
+    private fun openApiScreen(activity: Activity, screen: Class<out Activity>) {
+        if (PreferencesManager(activity).hasOAuthCredentials()) openScreen(activity, screen)
+        else openWeb(activity, SECTION_API)
     }
 
     private fun openScreen(activity: Activity, screen: Class<out Activity>) {
-        if (screen.isInstance(activity)) return
-        activity.startActivity(Intent(activity, screen)
-            .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP))
+        if (!screen.isInstance(activity)) activity.startActivity(screenIntent(activity, screen))
     }
+
+    private fun screenIntent(activity: Activity, screen: Class<out Activity>) =
+        Intent(activity, screen).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
 }

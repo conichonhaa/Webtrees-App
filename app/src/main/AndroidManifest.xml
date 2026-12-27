@@ -34,7 +34,15 @@
             android:screenOrientation="portrait"
             android:theme="@style/Theme.WebtreesApp.NoActionBar" />
 
-        <!-- MAIN - Application principale -->
+        <!-- HOME - Écran d'accueil -->
+        <activity
+            android:name=".HomeActivity"
+            android:exported="false"
+            android:screenOrientation="portrait"
+            android:theme="@style/Theme.WebtreesApp"
+            android:windowSoftInputMode="stateHidden|adjustNothing" />
+
+        <!-- MAIN - Site webtrees dans une vue web -->
         <activity
             android:name=".MainActivity"
             android:exported="false"

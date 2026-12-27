@@ -29,7 +29,7 @@ class SetupActivity : AppCompatActivity() {
         prefsManager = PreferencesManager(this)
 
         if (prefsManager.isSetupCompleted()) {
-            navigateToMainActivity()
+            navigateToHome()
             return
         }
 
@@ -102,10 +102,10 @@ class SetupActivity : AppCompatActivity() {
         val fragment = adapter.fragments[2] as SetupApiFragment
         if (fragment.validate()) {
             prefsManager.saveOAuthCredentials(fragment.getClientId(), fragment.getClientSecret())
-            prefsManager.saveDefaultTree("default")
+            prefsManager.saveDefaultTree(PreferencesManager.PLACEHOLDER_TREE)
             prefsManager.setSetupCompleted(true)
             Toast.makeText(this, "Configuration terminée !", Toast.LENGTH_SHORT).show()
-            navigateToMainActivity()
+            navigateToHome()
         }
     }
 
@@ -130,8 +130,8 @@ class SetupActivity : AppCompatActivity() {
         }
     }
 
-    private fun navigateToMainActivity() {
-        startActivity(Intent(this, MainActivity::class.java))
+    private fun navigateToHome() {
+        startActivity(Intent(this, HomeActivity::class.java))
         finish()
     }
 }

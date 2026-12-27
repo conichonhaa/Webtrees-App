@@ -1,7 +1,5 @@
 package com.genealogie.webtrees
 
-import android.content.Intent
-import android.content.res.ColorStateList
 import android.graphics.Bitmap
 import android.graphics.Color
 import android.graphics.Outline
@@ -164,6 +162,11 @@ class PersonDetailActivity : AppCompatActivity() {
             chipGender.visibility = View.VISIBLE
         }
 
+        if (person.fullName.isNotEmpty()) {
+            PreferencesManager(this).addRecentPerson(
+                RecentPerson(person.tree, person.xref, person.fullName, person.gender, lifespan.orEmpty()))
+        }
+
         showEvents(person)
         showFamily(person)
     }
@@ -239,22 +242,9 @@ class PersonDetailActivity : AppCompatActivity() {
     }
 
     private fun addPersonRow(ref: PersonRef, relation: String) {
-        val row = layoutInflater.inflate(R.layout.item_person_link, containerFamily, false)
         val display = ref.name.ifEmpty { ref.xref }
-        row.findViewById<TextView>(R.id.avatar).apply {
-            text = initials(display)
-            backgroundTintList = ColorStateList.valueOf(ContextCompat.getColor(context,
-                when (ref.gender) {
-                    "Homme" -> R.color.avatar_male
-                    "Femme" -> R.color.avatar_female
-                    else    -> R.color.avatar_unknown
-                }))
-        }
-        row.findViewById<TextView>(R.id.name).text = display
-        row.findViewById<TextView>(R.id.relation).text = relation
-        row.contentDescription = "$relation : $display"
-        row.setOnClickListener { openPerson(ref.xref) }
-        containerFamily.addView(row)
+        containerFamily.addPersonRow(display, relation, ref.gender) { openPerson(ref.xref) }
+            .contentDescription = "$relation : $display"
     }
 
     private suspend fun loadMedia(person: Person) = coroutineScope {
@@ -380,25 +370,13 @@ class PersonDetailActivity : AppCompatActivity() {
 
     private fun openPerson(xref: String) {
         if (xref == currentXref) return
-        startActivity(Intent(this, PersonDetailActivity::class.java)
-            .putExtra("tree", tree)
-            .putExtra("xref", xref)
-            .putExtra(AppNavigation.EXTRA_TAB, AppNavigation.currentTab(this)))
+        AppNavigation.openPerson(this, tree, xref)
     }
 
     private fun byGender(gender: String, male: String, female: String, other: String) = when (gender) {
         "Homme" -> male
         "Femme" -> female
         else    -> other
-    }
-
-    private fun initials(name: String): String {
-        val words = name.split(Regex("\\s+")).filter { it.isNotEmpty() && it[0].isLetter() }
-        return when (words.size) {
-            0 -> "?"
-            1 -> words[0].take(1).uppercase()
-            else -> (words.first().take(1) + words.last().take(1)).uppercase()
-        }
     }
 
     private fun selectableBackground(): Drawable? {

@@ -179,13 +179,12 @@ class HomeActivity : AppCompatActivity() {
         val today = next.filter { it.daysUntil == 0 }
         val container = findViewById<LinearLayout>(R.id.containerEvents)
         container.removeAllViews()
-        findViewById<TextView>(R.id.textEventsTitle).text = if (today.isEmpty()) "Prochains anniversaires" else "Ce jour-là"
+        findViewById<TextView>(R.id.textEventsTitle).text = if (today.isEmpty()) "Prochains anniversaires" else "Anniversaires du jour"
         for (anniversary in today.ifEmpty { next.take(3) }) {
             val event = anniversary.event
             val icon = when (event.type) {
                 EventType.BIRTH    -> R.drawable.ic_birth
                 EventType.MARRIAGE -> R.drawable.ic_heart
-                EventType.DEATH    -> R.drawable.ic_death
             }
             val date = GedcomDate.format(event.date)
             container.addRecordRow(

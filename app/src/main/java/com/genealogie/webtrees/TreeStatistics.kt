@@ -43,7 +43,7 @@ data class TreeStats(
     val unknownSex: Int get() = individuals - males - females
 }
 
-enum class EventType { BIRTH, MARRIAGE, DEATH }
+enum class EventType { BIRTH, MARRIAGE }
 
 data class TreeEvent(
     val type: EventType, val day: Int, val month: Int, val year: Int,
@@ -181,7 +181,7 @@ object TreeStatistics {
         )
     }
 
-    // Dated events, last modified persons and linked media, for the home screen
+    // Dated births and weddings, last modified persons and linked media, for the home screen
     fun overview(records: List<GedcomRecord>): TreeOverview {
         val indiRecords = records.filter { it.type == "INDI" }
         val people = indiRecords.associate { it.xref to toIndi(it).toStat() }
@@ -192,12 +192,10 @@ object TreeStatistics {
             val date = parseExactDate(raw) ?: return
             events.add(TreeEvent(type, date.day, date.month, date.year, raw, persons))
         }
-        for (person in people.values) {
-            addEvent(EventType.BIRTH, person.birth, listOf(person))
-            addEvent(EventType.DEATH, person.death, listOf(person))
-        }
+        for (person in people.values) addEvent(EventType.BIRTH, person.birth, listOf(person))
         for (family in records.filter { it.type == "FAM" }) {
             val fs = facts(family)
+            if (fs.any { it.tag == "DIV" }) continue
             val partners = fs.filter { it.tag == "HUSB" || it.tag == "WIFE" }
                 .mapNotNull { people[it.value.trim('@', ' ')] }
             addEvent(EventType.MARRIAGE, fs.firstOrNull { it.tag == "MARR" }?.date, partners)

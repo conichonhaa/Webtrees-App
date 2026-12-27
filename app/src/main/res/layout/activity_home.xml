@@ -94,7 +94,7 @@
                     android:paddingBottom="8dp">
                     <LinearLayout style="@style/PersonSectionHeader">
                         <ImageView style="@style/PersonSectionIcon" android:src="@drawable/ic_event" />
-                        <TextView android:id="@+id/textEventsTitle" style="@style/PersonSectionTitle" android:text="Ce jour-là" />
+                        <TextView android:id="@+id/textEventsTitle" style="@style/PersonSectionTitle" android:text="Prochains anniversaires" />
                     </LinearLayout>
                     <LinearLayout
                         android:id="@+id/containerEvents"

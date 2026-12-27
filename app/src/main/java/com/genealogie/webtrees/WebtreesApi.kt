@@ -5,6 +5,8 @@ import android.graphics.BitmapFactory
 import android.util.Base64
 import android.util.Log
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -28,6 +30,7 @@ class WebtreesApi(
         private val tokenCache = ConcurrentHashMap<String, Pair<String, Long>>()
         private val sessionCache = ConcurrentHashMap<String, Pair<Map<String, String>, Long>>()
         private val sessionMutex = Mutex()
+        private val statsCache = ConcurrentHashMap<String, Pair<TreeStats, Long>>()
     }
 
     private val tokenKey = "$siteUrl|$clientId|$clientSecret"
@@ -58,7 +61,11 @@ class WebtreesApi(
         token
     }
 
-    private suspend fun get(path: String, params: Map<String, String> = emptyMap()): JSONObject {
+    private suspend fun get(
+        path: String,
+        params: Map<String, String> = emptyMap(),
+        readTimeoutMs: Int = 15000
+    ): JSONObject {
         val token = getToken()
         val query = if (params.isEmpty()) "" else "&" + params.entries.joinToString("&") {
             "${URLEncoder.encode(it.key, "UTF-8")}=${URLEncoder.encode(it.value, "UTF-8")}"
@@ -66,7 +73,7 @@ class WebtreesApi(
         val conn = (URL(apiUrl(path) + query).openConnection() as HttpURLConnection).apply {
             requestMethod = "GET"
             connectTimeout = 10000
-            readTimeout = 15000
+            readTimeout = readTimeoutMs
             setRequestProperty("Authorization", "Bearer $token")
             setRequestProperty("Accept", "application/json")
             setRequestProperty("User-Agent", "WebtreesApp/1.0")
@@ -282,6 +289,44 @@ class WebtreesApi(
                 }!!
             }
             .sortedBy { it.fullName.replace(Regex("\\s+"), " ").trim() }
+    }
+
+    // The API has no statistics or "list all" endpoint, so they are computed from the whole tree
+    suspend fun getTreeStatistics(tree: String, refresh: Boolean = false): TreeStats = withContext(Dispatchers.IO) {
+        val key = "$tokenKey|$tree"
+        if (!refresh) statsCache[key]?.let { (stats, expiry) ->
+            if (System.currentTimeMillis() < expiry) return@withContext stats
+        }
+        getToken()
+        val stats = coroutineScope {
+            val individuals = async { allRecords(tree, "INDI") }
+            val families = async { allRecords(tree, "FAM") }
+            val sources = async { runCatching { allRecords(tree, "SOUR").size }.getOrNull() }
+            val repositories = async { runCatching { allRecords(tree, "REPO").size }.getOrNull() }
+            TreeStatistics.compute(individuals.await() + families.await(), sources.await(), repositories.await())
+        }
+        statsCache[key] = stats to System.currentTimeMillis() + 30 * 60 * 1000
+        stats
+    }
+
+    // General search matches the raw GEDCOM, and every record starts with "0 @X1@ TYPE":
+    // searching for the type returns all the records of that type the account can see
+    private suspend fun allRecords(tree: String, type: String): List<GedcomRecord> {
+        val json = get("/api/search-general", mapOf(
+            "tree" to tree,
+            "query" to type,
+            "search_individuals" to (type == "INDI").toString(),
+            "search_families" to (type == "FAM").toString(),
+            "search_sources" to (type == "SOUR").toString(),
+            "search_repositories" to (type == "REPO").toString(),
+            "include_record_data" to "true",
+            "format" to "gedcom-record"
+        ), readTimeoutMs = 60000)
+        val arr = json.optJSONArray("records") ?: return emptyList()
+        val gedcom = (0 until arr.length()).joinToString("\n") { arr.getJSONObject(it).optString("gedcom_data") }
+        val records = TreeStatistics.parseRecords(gedcom).filter { it.type == type }
+        check(arr.length() == 0 || records.isNotEmpty()) { "le serveur ne renvoie pas le contenu des fiches" }
+        return records
     }
 
     suspend fun getPersonDetail(tree: String, xref: String, fetchMedia: Boolean = true): Person = withContext(Dispatchers.IO) {

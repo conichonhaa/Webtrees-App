@@ -154,11 +154,11 @@ class MainActivity : AppCompatActivity() {
                     true
                 }
                 R.id.nav_search -> {
-                    openIndividuals()
+                    openApiScreen(IndividualsActivity::class.java)
                     true
                 }
                 R.id.nav_stats -> {
-                    openIndividuals()
+                    openApiScreen(StatisticsActivity::class.java)
                     true
                 }
                 R.id.nav_profile -> {
@@ -301,15 +301,15 @@ class MainActivity : AppCompatActivity() {
         webViewManager.loadUrl(searchUrl)
     }
 
-    private fun openIndividuals() {
+    private fun openApiScreen(screen: Class<out AppCompatActivity>) {
         if (!prefsManager.hasOAuthCredentials()) {
-            showOAuthCredentialsDialog()
+            showOAuthCredentialsDialog(screen)
             return
         }
-        startActivity(Intent(this, IndividualsActivity::class.java))
+        startActivity(Intent(this, screen))
     }
 
-    private fun showOAuthCredentialsDialog() {
+    private fun showOAuthCredentialsDialog(screen: Class<out AppCompatActivity> = IndividualsActivity::class.java) {
         val layout = android.widget.LinearLayout(this).apply {
             orientation = android.widget.LinearLayout.VERTICAL
             setPadding(50, 20, 50, 20)
@@ -327,7 +327,7 @@ class MainActivity : AppCompatActivity() {
                 val secret = inputSecret.text.toString().trim()
                 if (id.isNotEmpty() && secret.isNotEmpty()) {
                     prefsManager.saveOAuthCredentials(id, secret)
-                    startActivity(Intent(this, IndividualsActivity::class.java))
+                    startActivity(Intent(this, screen))
                 }
             }
             .setNegativeButton("Annuler", null)

@@ -5,24 +5,31 @@ import android.content.Intent
 import com.google.android.material.bottomnavigation.BottomNavigationView
 
 // Bottom bar for the screens opened on top of MainActivity: web sections go back to
-// MainActivity, search returns to the search screen already in the back stack
+// MainActivity, search and statistics return to their screen if it is in the back stack
 object AppNavigation {
     const val EXTRA_SECTION = "nav_section"
     const val SECTION_HOME = "home"
     const val SECTION_PROFILE = "profile"
+    const val EXTRA_TAB = "nav_tab"
 
-    fun attach(activity: Activity, bar: BottomNavigationView) {
-        bar.menu.findItem(R.id.nav_search).isChecked = true
+    // Person pages keep the tab they were opened from
+    fun currentTab(activity: Activity) = activity.intent.getIntExtra(EXTRA_TAB, R.id.nav_search)
+
+    fun attach(activity: Activity, bar: BottomNavigationView, tab: Int = currentTab(activity)) {
+        bar.menu.findItem(tab)?.isChecked = true
         bar.setOnItemSelectedListener { item ->
-            when (item.itemId) {
-                R.id.nav_home    -> { openMain(activity, SECTION_HOME); false }
-                R.id.nav_profile -> { openMain(activity, SECTION_PROFILE); false }
-                R.id.nav_search, R.id.nav_stats -> { openSearch(activity); true }
-                else -> false
-            }
+            open(activity, item.itemId)
+            false // another screen opens, this one keeps its own tab
         }
-        bar.setOnItemReselectedListener { item ->
-            if (item.itemId == R.id.nav_search || item.itemId == R.id.nav_stats) openSearch(activity)
+        bar.setOnItemReselectedListener { item -> open(activity, item.itemId) }
+    }
+
+    private fun open(activity: Activity, itemId: Int) {
+        when (itemId) {
+            R.id.nav_home    -> openMain(activity, SECTION_HOME)
+            R.id.nav_profile -> openMain(activity, SECTION_PROFILE)
+            R.id.nav_search  -> openScreen(activity, IndividualsActivity::class.java)
+            R.id.nav_stats   -> openScreen(activity, StatisticsActivity::class.java)
         }
     }
 
@@ -32,9 +39,9 @@ object AppNavigation {
             .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP))
     }
 
-    private fun openSearch(activity: Activity) {
-        if (activity is IndividualsActivity) return
-        activity.startActivity(Intent(activity, IndividualsActivity::class.java)
+    private fun openScreen(activity: Activity, screen: Class<out Activity>) {
+        if (screen.isInstance(activity)) return
+        activity.startActivity(Intent(activity, screen)
             .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP))
     }
 }

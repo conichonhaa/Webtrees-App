@@ -382,7 +382,8 @@ class PersonDetailActivity : AppCompatActivity() {
         if (xref == currentXref) return
         startActivity(Intent(this, PersonDetailActivity::class.java)
             .putExtra("tree", tree)
-            .putExtra("xref", xref))
+            .putExtra("xref", xref)
+            .putExtra(AppNavigation.EXTRA_TAB, AppNavigation.currentTab(this)))
     }
 
     private fun byGender(gender: String, male: String, female: String, other: String) = when (gender) {

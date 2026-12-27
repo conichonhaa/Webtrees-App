@@ -340,12 +340,9 @@ class WebtreesApi(
             "format" to "gedcom-record"
         ), readTimeoutMs = 60000)
         val arr = json.optJSONArray("records") ?: return emptyList()
-        // References such as I12 exist in several trees, so a record from another tree must never get in
-        val items = (0 until arr.length()).map { arr.getJSONObject(it) }
-            .filter { it.optString("tree", tree) == tree }
-        val records = TreeStatistics.parseRecords(items.joinToString("\n") { it.optString("gedcom_data") })
-            .filter { it.type == type }
-        check(items.isEmpty() || records.isNotEmpty()) { "le serveur ne renvoie pas le contenu des fiches" }
+        val gedcom = (0 until arr.length()).joinToString("\n") { arr.getJSONObject(it).optString("gedcom_data") }
+        val records = TreeStatistics.parseRecords(gedcom).filter { it.type == type }
+        check(arr.length() == 0 || records.isNotEmpty()) { "le serveur ne renvoie pas le contenu des fiches" }
         return records
     }
 

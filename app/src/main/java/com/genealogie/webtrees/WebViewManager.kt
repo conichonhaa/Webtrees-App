@@ -7,6 +7,7 @@ import android.webkit.CookieManager
 import android.webkit.SslErrorHandler
 import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
+import android.graphics.Bitmap
 import android.net.http.SslError
 import android.view.View
 import android.widget.ProgressBar
@@ -25,7 +26,11 @@ class WebViewManager(
         private var sharedSession: List<String> = emptyList()
     }
 
-    private var hasAttemptedLogin = false
+    private var pageHandled = false
+    private var loginPagesSeen = 0
+    private var requestedPage = ""
+    private var signInPage: String? = null
+    private var returnTo: String? = null
     var onPageLoadedListener: (() -> Unit)? = null
 
     fun setupWebView() {
@@ -74,16 +79,30 @@ class WebViewManager(
                 Log.e("WebViewManager", "Error: ${error?.description}")
             }
 
+            override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
+                super.onPageStarted(view, url, favicon)
+                pageHandled = false
+            }
+
             override fun onPageFinished(view: WebView?, url: String?) {
                 super.onPageFinished(view, url)
                 Log.d("WebViewManager", "Page finished: $url")
 
-                if (url?.contains("login") == true && !hasAttemptedLogin) {
-                    hasAttemptedLogin = true
-                    view?.postDelayed({
-                        attemptAutoLogin()
-                    }, 500)
+                // Android may report the end of the same page several times
+                if (pageHandled) return
+                pageHandled = true
+
+                if (url?.contains("login") == true && loginPagesSeen < 2) {
+                    signIn()
+                } else if (url?.contains("login") != true && returnTo != null) {
+                    // Signed in on the site home page, now open the page that was asked for
+                    returnTo?.let { webView.loadUrl(it) }
+                    returnTo = null
                 } else {
+                    if (url?.contains("login") != true && loginPagesSeen > 0) {
+                        loginPagesSeen = 0
+                        view?.clearHistory() // Back must not return to the login page
+                    }
                     view?.postDelayed({
                         injectAggressiveCSS()
                         onPageLoadedListener?.invoke()
@@ -111,8 +130,21 @@ class WebViewManager(
         }
     }
 
-    // Fallback when the shared session is missing or expired. The page header has its own search
-    // form, so the login form is found from the password field
+    // The site asks for the password although the session was shared (missing or expired).
+    // As the app always did, sign in from the site home page and then open the requested page
+    private fun signIn() {
+        loginPagesSeen++
+        val homePage = signInPage
+        if (loginPagesSeen == 1 && homePage != null) {
+            returnTo = requestedPage
+            webView.loadUrl(homePage)
+        } else {
+            loginPagesSeen = 2
+            webView.postDelayed({ attemptAutoLogin() }, 500)
+        }
+    }
+
+    // The page header has its own search form, so the login form is found from the password field
     private fun attemptAutoLogin() {
         if (username.isEmpty() || password.isEmpty()) return
         val jsCode = """
@@ -497,9 +529,12 @@ class WebViewManager(
         sharedSession = setCookieHeaders
     }
 
-    fun loadUrl(url: String) {
+    fun loadUrl(url: String, homePage: String = url) {
         showProgressBar()
-        hasAttemptedLogin = false
+        loginPagesSeen = 0
+        requestedPage = url
+        signInPage = homePage.takeIf { it != url }
+        returnTo = null
         webView.loadUrl(url)
     }
 

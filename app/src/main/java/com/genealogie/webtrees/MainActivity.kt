@@ -285,9 +285,12 @@ class MainActivity : AppCompatActivity() {
         pageJob?.cancel()
         pageJob = lifecycleScope.launch {
             webSession()?.let { webViewManager.shareSession(baseUrl, it) }
-            webViewManager.loadUrl(url)
+            webViewManager.loadUrl(url, siteHomeUrl())
         }
     }
+
+    // FORMAT EXACT: route=%2Ftree%2F[arbre]
+    private fun siteHomeUrl() = "$baseUrl/index.php?route=%2Ftree%2F$currentTreeId"
 
     private suspend fun webSession(): List<String>? {
         val siteUrl  = prefsManager.getSiteUrl().orEmpty()
@@ -299,8 +302,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun goToHome() {
-        // FORMAT EXACT: route=%2Ftree%2F[arbre]
-        val homeUrl = "$baseUrl/index.php?route=%2Ftree%2F$currentTreeId"
+        val homeUrl = siteHomeUrl()
         Log.d("MainActivity", "Loading URL: $homeUrl")
         webSection = R.id.nav_home
         bottomNavigation.menu.findItem(R.id.nav_home)?.isChecked = true

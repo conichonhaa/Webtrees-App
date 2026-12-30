@@ -249,20 +249,27 @@ class PersonDetailActivity : AppCompatActivity() {
 
     private suspend fun loadMedia(person: Person) = coroutineScope {
         val permits = Semaphore(4)
-        val jobs = person.mediaXrefs.map { obje ->
+        val jobs = person.photos.all.map { obje ->
             async { permits.withPermit { api.downloadMediaImage(person.tree, obje) } }
         }
-        for (job in jobs) {
-            val image = job.await() ?: continue
+        var portraitDone = false
+        for ((position, job) in jobs.withIndex()) {
+            val result = job.await()
+            val image = result.getOrNull()
+            // If the portrait cannot be loaded, the initials stay: another photo would be misleading
+            val isPortrait = !portraitDone && position < person.photos.portraits.size
+            if (isPortrait && (image != null || result.isFailure)) portraitDone = true
+            if (image == null) continue
             val index = images.size
             images.add(image)
-            if (index == 0) {
+            if (isPortrait) {
                 imagePhoto.setImageBitmap(image.thumbnail)
                 imagePhoto.visibility = View.VISIBLE
                 textInitials.visibility = View.INVISIBLE
             }
             rowPhotos.addView(buildThumbnail(image, index))
-            if (images.size > 1) {
+            // A single photo that is already the portrait needs no gallery
+            if (images.size > 1 || !isPortrait) {
                 cardPhotos.visibility = View.VISIBLE
                 textPhotosTitle.text = "Photos (${images.size})"
             }

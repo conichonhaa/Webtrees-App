@@ -219,7 +219,7 @@ class HomeActivity : AppCompatActivity() {
     // Some media are not images or cannot be opened, so a few are tried
     private suspend fun showPhoto(api: WebtreesApi, treeName: String, media: List<PersonMedia>) {
         for ((person, xrefs) in media.shuffled().take(4)) {
-            val image = api.downloadMediaImage(treeName, xrefs.random()) ?: continue
+            val image = api.downloadMediaImage(treeName, xrefs.random()).getOrNull() ?: continue
             val photo = image.fullUrl?.let { api.downloadFullImage(it, 1200) } ?: image.thumbnail
             findViewById<ImageView>(R.id.imagePhoto).apply {
                 setImageBitmap(photo)

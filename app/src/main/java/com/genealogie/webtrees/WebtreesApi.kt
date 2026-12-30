@@ -4,6 +4,7 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.util.Base64
 import android.util.Log
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
@@ -11,6 +12,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
+import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLEncoder
@@ -197,41 +199,58 @@ class WebtreesApi(
     private fun mediaPageUrl(tree: String, objeXref: String): String =
         "${siteUrl.trimEnd('/')}/index.php?route=${URLEncoder.encode("/tree/$tree/media/$objeXref", "UTF-8")}"
 
-    // Returns the final URL and HTML; drops an expired web session and logs in again once
+    private fun checkOk(conn: HttpURLConnection) {
+        if (conn.responseCode != HttpURLConnection.HTTP_OK) throw IOException("HTTP ${conn.responseCode}")
+    }
+
+    // Returns the final URL and HTML, null if the account cannot see the page; drops an expired
+    // web session and logs in again once
     private suspend fun fetchMediaPage(url: String): Pair<URL, String>? {
         repeat(2) {
-            val cookies = getSessionCookies() ?: return null
+            val cookies = getSessionCookies() ?: throw IOException("connexion au site refusée")
             val conn = openWebFollowing(url, cookies)
-            if (conn.responseCode != HttpURLConnection.HTTP_OK) return null
+            if (conn.responseCode in 400..499) return null
+            checkOk(conn)
             if (Regex("route=(%2F|/)login", RegexOption.IGNORE_CASE).containsMatchIn(conn.url.toString())) {
                 sessionCache.remove(sessionKey)
                 return@repeat
             }
             return conn.url to conn.inputStream.bufferedReader().readText()
         }
-        return null
+        throw IOException("session refusée")
+    }
+
+    // A media without image (PDF, not visible) gives null, a failed download gives a failure
+    suspend fun downloadMediaImage(tree: String, objeXref: String): Result<MediaImage?> = withContext(Dispatchers.IO) {
+        var failure = Exception("media $objeXref")
+        repeat(2) {
+            try {
+                return@withContext Result.success(readMediaImage(tree, objeXref))
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.e("WebtreesApi", "downloadMediaImage($objeXref): ${e.message}")
+                failure = e
+            }
+        }
+        Result.failure(failure)
     }
 
     // Thumbnail URLs are signed by webtrees, so they are read from the media page HTML
-    suspend fun downloadMediaImage(tree: String, objeXref: String): MediaImage? = withContext(Dispatchers.IO) {
-        try {
-            val (pageUrl, html) = fetchMediaPage(mediaPageUrl(tree, objeXref)) ?: return@withContext null
-            val imgTag = Regex("""<img\b[^>]*media-thumbnail[^>]*>""", RegexOption.IGNORE_CASE)
-                .find(html)?.value ?: return@withContext null
-            val srcset = Regex("""srcset=["']([^"']+)["']""").find(imgTag)?.groupValues?.get(1)
-            val thumbSrc = srcset?.split(",")?.firstOrNull()?.trim()?.substringBefore(" ")
-                ?: Regex("""\bsrc=["']([^"']+)["']""").find(imgTag)?.groupValues?.get(1)
-                ?: return@withContext null
-            val cookies = getSessionCookies() ?: return@withContext null
-            val thumbConn = openWebFollowing(URL(pageUrl, thumbSrc.replace("&amp;", "&")).toString(), cookies)
-            if (thumbConn.responseCode != HttpURLConnection.HTTP_OK) return@withContext null
-            val thumbnail = decodeSampled(thumbConn.inputStream.readBytes(), 800) ?: return@withContext null
-            val fullHref = Regex("""href=["']([^"']*media-download[^"']*)["']""").find(html)?.groupValues?.get(1)
-            MediaImage(thumbnail, fullHref?.let { URL(pageUrl, it.replace("&amp;", "&")).toString() })
-        } catch (e: Exception) {
-            Log.e("WebtreesApi", "downloadMediaImage($objeXref): ${e.message}")
-            null
-        }
+    private suspend fun readMediaImage(tree: String, objeXref: String): MediaImage? {
+        val (pageUrl, html) = fetchMediaPage(mediaPageUrl(tree, objeXref)) ?: return null
+        val imgTag = Regex("""<img\b[^>]*media-thumbnail[^>]*>""", RegexOption.IGNORE_CASE)
+            .find(html)?.value ?: return null
+        val srcset = Regex("""srcset=["']([^"']+)["']""").find(imgTag)?.groupValues?.get(1)
+        val thumbSrc = srcset?.split(",")?.firstOrNull()?.trim()?.substringBefore(" ")
+            ?: Regex("""\bsrc=["']([^"']+)["']""").find(imgTag)?.groupValues?.get(1)
+            ?: return null
+        val cookies = getSessionCookies() ?: throw IOException("connexion au site refusée")
+        val thumbConn = openWebFollowing(URL(pageUrl, thumbSrc.replace("&amp;", "&")).toString(), cookies)
+        checkOk(thumbConn)
+        val thumbnail = decodeSampled(thumbConn.inputStream.readBytes(), 800) ?: throw IOException("image illisible")
+        val fullHref = Regex("""href=["']([^"']*media-download[^"']*)["']""").find(html)?.groupValues?.get(1)
+        return MediaImage(thumbnail, fullHref?.let { URL(pageUrl, it.replace("&amp;", "&")).toString() })
     }
 
     suspend fun downloadFullImage(url: String, maxSize: Int): Bitmap? = withContext(Dispatchers.IO) {
@@ -472,15 +491,11 @@ class WebtreesApi(
         }
 
         // GEDCOM-X sourceDescriptions are empty for media, so read OBJE links from the GEDCOM record
-        val mediaXrefs = if (fetchMedia) {
-            val gedcom = getRawText("/api/get-record", mapOf("tree" to tree, "xref" to xref, "format" to "gedcom"))
-            Regex("""^\s*\d+ OBJE @([^@]+)@""", RegexOption.MULTILINE).findAll(gedcom)
-                .map { it.groupValues[1] }
-                .distinct()
-                .toList()
-        } else emptyList()
+        val photos = if (fetchMedia) {
+            PersonPhotos.of(getRawText("/api/get-record", mapOf("tree" to tree, "xref" to xref, "format" to "gedcom")), xref)
+        } else PersonPhotos()
 
         return Person(xref, tree, givenName, surname, birthDate, birthPlace, deathDate, deathPlace, gender,
-            marriages, parents, children, mediaXrefs)
+            marriages, parents, children, photos)
     }
 }

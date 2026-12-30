@@ -23,7 +23,7 @@ data class Person(
     val marriages: List<Marriage> = emptyList(),
     val parents: List<PersonRef> = emptyList(),
     val children: List<PersonRef> = emptyList(),
-    val mediaXrefs: List<String> = emptyList()
+    val photos: PersonPhotos = PersonPhotos()
 ) {
     val fullName: String get() = "$givenName $surname".trim()
 }

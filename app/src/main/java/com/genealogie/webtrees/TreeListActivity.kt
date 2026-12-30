@@ -7,6 +7,7 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.ImageView
 import android.widget.TextView
+import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.lifecycleScope
@@ -16,6 +17,7 @@ import com.google.android.material.appbar.MaterialToolbar
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
@@ -38,52 +40,103 @@ class TreeListActivity : AppCompatActivity() {
         }
     }
 
+    private lateinit var prefs: PreferencesManager
     private lateinit var api: WebtreesApi
+    private lateinit var page: String
     private lateinit var tree: String
     private lateinit var account: String
+    private lateinit var toolbar: MaterialToolbar
+    private lateinit var progressBar: View
     private lateinit var textMessage: TextView
     private val permits = Semaphore(4)
     private var fullImage: Bitmap? = null
+    private var loading: Job? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_tree_list)
         textMessage = findViewById(R.id.textMessage)
-        val progressBar = findViewById<View>(R.id.progressBar)
-        val toolbar = findViewById<MaterialToolbar>(R.id.toolbar)
+        progressBar = findViewById(R.id.progressBar)
+        toolbar     = findViewById(R.id.toolbar)
         toolbar.setNavigationOnClickListener { finish() }
         AppNavigation.attach(this, findViewById(R.id.bottomNavigation))
 
-        val prefs = PreferencesManager(this)
+        prefs = PreferencesManager(this)
         val configuredApi = WebtreesApi.from(prefs)
-        val page = intent.getStringExtra("page")
-        val treeName = intent.getStringExtra("tree")
-        if (configuredApi == null || page == null || treeName == null) {
+        val pageName = intent.getStringExtra("page")
+        val treeName = savedInstanceState?.getString("tree") ?: intent.getStringExtra("tree")
+        if (configuredApi == null || pageName == null || treeName == null) {
             finish()
             return
         }
         api = configuredApi
+        page = pageName
         tree = treeName
         account = "${prefs.getSiteUrl()}|${prefs.getUsername()}"
 
-        lifecycleScope.launch {
+        if (TreeContents.isList(page)) {
+            toolbar.inflateMenu(R.menu.tree_list_menu)
+            toolbar.setOnMenuItemClickListener { item ->
+                if (item.itemId == R.id.action_filter) chooseTree()
+                item.itemId == R.id.action_filter
+            }
+        }
+        load()
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        if (::tree.isInitialized) outState.putString("tree", tree)
+    }
+
+    // Only this list and the pages opened from it change tree, not the rest of the app
+    private fun chooseTree() {
+        val trees = prefs.getCachedTrees()
+        if (trees.isEmpty()) {
+            Toast.makeText(this, "La liste des arbres n'est pas encore chargée. Ouvrez l'accueil puis réessayez", Toast.LENGTH_LONG).show()
+            return
+        }
+        showTreeChooser("Filtrer par arbre généalogique", trees, tree) { chosen ->
+            tree = chosen.name
+            load()
+        }
+    }
+
+    private fun load() {
+        loading?.cancel()
+        progressBar.visibility = View.VISIBLE
+        textMessage.visibility = View.GONE
+        show(emptyList())
+        val isList = TreeContents.isList(page)
+        val treeTitle = prefs.getCachedTrees().find { it.name == tree }?.title ?: tree
+        if (isList) {
+            toolbar.subtitle = treeTitle
+            // Filled while another tree than the one of the app is shown
+            val filtered = tree != prefs.getDefaultTree()
+            toolbar.menu.findItem(R.id.action_filter)
+                .setIcon(if (filtered) R.drawable.ic_filter_active else R.drawable.ic_filter)
+        }
+        loading = lifecycleScope.launch {
             try {
                 val contents = api.getTreeData(tree).contents
                 val content = withContext(Dispatchers.Default) { contents.page(page) }
-                if (content == null) {
-                    showMessage("Cet élément n'est plus dans l'arbre")
-                } else {
+                if (content != null) {
                     toolbar.title = content.title
-                    toolbar.subtitle = content.subtitle
+                    toolbar.subtitle = if (isList) "$treeTitle · ${content.subtitle}" else content.subtitle
                     show(content.rows)
-                    if (content.rows.isEmpty()) showMessage("Aucun détail enregistré dans l'arbre")
+                }
+                when {
+                    isList && content?.rows.isNullOrEmpty() -> showMessage("Rien à afficher dans cet arbre")
+                    content == null -> showMessage("Cet élément n'est plus dans l'arbre")
+                    content.rows.isEmpty() -> showMessage("Aucun détail enregistré dans l'arbre")
                 }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
                 showMessage("Impossible de charger la liste : ${e.message}")
             } finally {
-                progressBar.visibility = View.GONE
+                // Another tree may already be loading
+                if (isActive) progressBar.visibility = View.GONE
             }
         }
     }

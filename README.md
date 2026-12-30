@@ -23,6 +23,7 @@ Application Android pour consulter un arbre généalogique [webtrees](https://we
 **Statistiques**
 - Nombre d'individus, de familles, d'événements, de médias et de sources
 - Un appui sur un nombre du contenu de l'arbre ouvre sa liste : familles, noms de famille, événements, médias, sources ou dépôts. Chaque ligne mène à son détail, jusqu'à la fiche des personnes
+- Dans ces listes, le bouton en forme d'entonnoir affiche le contenu d'un autre arbre du site
 - Répartition hommes / femmes, records, moyennes et principaux noms de famille
 
 **Profil**

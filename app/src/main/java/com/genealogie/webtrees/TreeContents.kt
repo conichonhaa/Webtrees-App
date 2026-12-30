@@ -44,6 +44,10 @@ class TreeContents(
 
         private const val UNKNOWN = "\uFFFF" // sorts after every name
 
+        // Lists exist in every tree, unlike the pages of a single record
+        fun isList(page: String) = page.substringBefore(":") in
+            setOf(FAMILIES, SURNAMES, SURNAME, EVENTS, EVENT, MEDIA, SOURCES, REPOSITORIES)
+
         private val sourceLink = Regex("""^\d+ SOUR @([^@]+)@""")
 
         // Singular and plural
@@ -206,10 +210,12 @@ class TreeContents(
 
     private fun events(): ListPage {
         val counts = owners.flatMap { it.facts }.filter { it.isEvent }.groupingBy { it.tag }.eachCount()
-        // Two tags can have the same name (CHR and BAPM), they share one line
+        // Two tags can have the same name (CHR and BAPM), they share one line. The page keeps
+        // both, even if this tree has only one: it can then be filtered on another tree
         val rows = counts.entries.groupBy { pluralName(it.key) }.map { (name, entries) ->
+            val tags = eventNames.filterValues { it.second == name }.keys.ifEmpty { entries.map { it.key } }
             ListRow(RowKind.RECORD, name, icon = eventIcon(entries.first().key),
-                count = entries.sumOf { it.value }, target = "$EVENT:${entries.joinToString(",") { it.key }}")
+                count = entries.sumOf { it.value }, target = "$EVENT:${tags.joinToString(",")}")
         }
         return ListPage("Événements", counted(counts.values.sum(), "événement"),
             rows.sortedWith(compareByDescending<ListRow> { it.count }.thenBy { it.title }))

@@ -11,6 +11,7 @@ import android.net.http.SslError
 import android.view.View
 import android.widget.ProgressBar
 import android.util.Log
+import org.json.JSONObject
 
 class WebViewManager(
     private val webView: WebView,
@@ -18,6 +19,11 @@ class WebViewManager(
     private val username: String,
     private val password: String
 ) {
+
+    companion object {
+        // Cookies are shared by every web view of the process
+        private var sharedSession: List<String> = emptyList()
+    }
 
     private var hasAttemptedLogin = false
     var onPageLoadedListener: (() -> Unit)? = null
@@ -105,28 +111,24 @@ class WebViewManager(
         }
     }
 
+    // Fallback when the shared session is missing or expired. The page header has its own search
+    // form, so the login form is found from the password field
     private fun attemptAutoLogin() {
+        if (username.isEmpty() || password.isEmpty()) return
         val jsCode = """
-            javascript:(function() {
-                try {
-                    var usernameField = document.querySelector('input[name="username"]') || 
-                                       document.querySelector('input[type="text"]');
-                    var passwordField = document.querySelector('input[name="password"]') || 
-                                       document.querySelector('input[type="password"]');
-                    var loginForm = document.querySelector('form');
-                    
-                    if (usernameField && passwordField) {
-                        usernameField.value = '$username';
-                        passwordField.value = '$password';
-                        if (loginForm) {
-                            loginForm.submit();
-                        }
-                    }
-                } catch(e) {}
+            (function() {
+                var passwordField = document.querySelector('input[type="password"]');
+                var form = passwordField && passwordField.form;
+                var usernameField = form && form.querySelector('input[name="username"]');
+                if (!usernameField) return;
+                usernameField.value = ${JSONObject.quote(username)};
+                passwordField.value = ${JSONObject.quote(password)};
+                form.submit();
             })()
         """.trimIndent()
 
-        webView.loadUrl(jsCode)
+        // Not a javascript: URL, which would decode the % of a password
+        webView.evaluateJavascript(jsCode, null)
     }
 
     private fun injectAggressiveCSS() {
@@ -487,6 +489,14 @@ class WebViewManager(
         webView.loadUrl(css)
     }
 
+    // Signs the web view in with the session the app already opened. Given only once, since the
+    // site may renew the session id while the user browses
+    fun shareSession(siteUrl: String, setCookieHeaders: List<String>) {
+        if (setCookieHeaders == sharedSession) return
+        setCookieHeaders.forEach { CookieManager.getInstance().setCookie(siteUrl, it) }
+        sharedSession = setCookieHeaders
+    }
+
     fun loadUrl(url: String) {
         showProgressBar()
         hasAttemptedLogin = false
@@ -516,6 +526,7 @@ class WebViewManager(
         webView.clearCache(true)
         webView.clearHistory()
         CookieManager.getInstance().removeAllCookies(null)
+        sharedSession = emptyList()
     }
 
     fun executeJavaScript(script: String) {

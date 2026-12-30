@@ -2,6 +2,7 @@ package com.genealogie.webtrees
 
 import android.content.Intent
 import android.os.Bundle
+import android.view.View
 import android.widget.ProgressBar
 import android.widget.Toast
 import android.widget.EditText
@@ -13,6 +14,7 @@ import com.google.android.material.appbar.MaterialToolbar
 import com.google.android.material.bottomnavigation.BottomNavigationView
 import android.webkit.WebView
 import android.util.Log
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
 class MainActivity : AppCompatActivity() {
@@ -29,6 +31,7 @@ class MainActivity : AppCompatActivity() {
     private var currentTreeId: String = "sorciers"
     private var cachedTrees: List<Tree> = emptyList()
     private var webSection = R.id.nav_home
+    private var pageJob: Job? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -276,20 +279,39 @@ class MainActivity : AppCompatActivity() {
             .show()
     }
 
+    // Signs in before loading, so that private pages open without the login form
+    private fun openPage(url: String) {
+        progressBar.visibility = View.VISIBLE
+        pageJob?.cancel()
+        pageJob = lifecycleScope.launch {
+            webSession()?.let { webViewManager.shareSession(baseUrl, it) }
+            webViewManager.loadUrl(url)
+        }
+    }
+
+    private suspend fun webSession(): List<String>? {
+        val siteUrl  = prefsManager.getSiteUrl().orEmpty()
+        val username = prefsManager.getUsername().orEmpty()
+        val password = prefsManager.getPassword().orEmpty()
+        if (siteUrl.isEmpty() || username.isEmpty() || password.isEmpty()) return null
+        return WebtreesApi(siteUrl, prefsManager.getOAuthClientId().orEmpty(),
+            prefsManager.getOAuthClientSecret().orEmpty(), username, password).getWebSession()
+    }
+
     private fun goToHome() {
         // FORMAT EXACT: route=%2Ftree%2F[arbre]
         val homeUrl = "$baseUrl/index.php?route=%2Ftree%2F$currentTreeId"
         Log.d("MainActivity", "Loading URL: $homeUrl")
         webSection = R.id.nav_home
         bottomNavigation.menu.findItem(R.id.nav_home)?.isChecked = true
-        webViewManager.loadUrl(homeUrl)
+        openPage(homeUrl)
     }
 
     private fun goToSearch() {
         // Format: route=%2Ftree%2F[arbre]%2Fsearch-general
         val searchUrl = "$baseUrl/index.php?route=%2Ftree%2F${currentTreeId}%2Fsearch-general"
         Log.d("MainActivity", "Search URL: $searchUrl")
-        webViewManager.loadUrl(searchUrl)
+        openPage(searchUrl)
     }
 
     private fun showOAuthCredentialsDialog() {
@@ -323,7 +345,7 @@ class MainActivity : AppCompatActivity() {
         Log.d("MainActivity", "My page URL: $myPageUrl")
         webSection = R.id.nav_profile
         bottomNavigation.menu.findItem(R.id.nav_profile)?.isChecked = true
-        webViewManager.loadUrl(myPageUrl)
+        openPage(myPageUrl)
     }
 
     private fun showSettingsDialog() {

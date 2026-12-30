@@ -116,7 +116,7 @@ class WebtreesApi(
             setRequestProperty("Cache-Control", "no-cache")
             setRequestProperty("Pragma", "no-cache")
             if (cookies.isNotEmpty()) {
-                setRequestProperty("Cookie", cookies.entries.joinToString("; ") { "${it.key}=${it.value}" })
+                setRequestProperty("Cookie", cookies.values.joinToString("; ") { it.substringBefore(";") })
             }
         }
 
@@ -133,14 +133,17 @@ class WebtreesApi(
         return openWeb(url, cookies)
     }
 
-    // Later Set-Cookie headers win, so a regenerated session id replaces the old one
+    // Keeps the whole Set-Cookie header by cookie name, so that the web view can reuse it.
+    // Later headers win: a regenerated session id replaces the old one
     private fun storeCookies(jar: MutableMap<String, String>, conn: HttpURLConnection) {
         conn.headerFields["Set-Cookie"]?.forEach { header ->
-            val pair = header.substringBefore(";")
-            val name = pair.substringBefore("=").trim()
-            if (name.isNotEmpty()) jar[name] = pair.substringAfter("=", "")
+            val name = header.substringBefore(";").substringBefore("=").trim()
+            if (name.isNotEmpty()) jar[name] = header
         }
     }
+
+    // Set-Cookie headers of a signed-in web session, null if the sign-in fails
+    suspend fun getWebSession(): List<String>? = getSessionCookies()?.values?.toList()
 
     private suspend fun getSessionCookies(): Map<String, String>? = withContext(Dispatchers.IO) {
         sessionMutex.withLock {

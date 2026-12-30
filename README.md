@@ -123,7 +123,7 @@ La signature utilise quatre secrets du dépôt : `KEYSTORE_FILE` (le fichier de 
 ### Publier une version
 
 1. Augmentez `versionCode` et `versionName` dans `app/build.gradle.kts`, puis fusionnez dans `main`.
-2. Créez une release sur GitHub avec un **nouveau tag**, par exemple `v1.1`, et `main` comme cible.
+2. Créez une release sur GitHub avec un **nouveau tag**, par exemple `v1.2`, et `main` comme cible.
 3. L'APK signé est compilé puis ajouté à la release au bout de quelques minutes.
 
 Supprimer une release ne supprime pas son tag. Pour refaire une version sous le même nom, supprimez aussi le tag, sinon l'ancien code sera repris.

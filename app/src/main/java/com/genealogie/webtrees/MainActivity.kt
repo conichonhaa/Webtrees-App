@@ -484,9 +484,10 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun showAboutDialog() {
+        val version = packageManager.getPackageInfo(packageName, 0).versionName
         val info = """
             📱 Application Webtrees Mobile
-            Version 1.0
+            Version $version
             
             🌳 Arbre actuel : ${getTreeDisplayName(currentTreeId)}
             🌐 Site : ${baseUrl.replace("https://", "")}

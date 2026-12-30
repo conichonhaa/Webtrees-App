@@ -22,6 +22,7 @@ Application Android pour consulter un arbre généalogique [webtrees](https://we
 
 **Statistiques**
 - Nombre d'individus, de familles, d'événements, de médias et de sources
+- Un appui sur un nombre du contenu de l'arbre ouvre sa liste : familles, noms de famille, événements, médias, sources ou dépôts. Chaque ligne mène à son détail, jusqu'à la fiche des personnes
 - Répartition hommes / femmes, records, moyennes et principaux noms de famille
 
 **Profil**
@@ -107,11 +108,12 @@ Tout se trouve dans `app/src/main/java/com/genealogie/webtrees/`.
 | `IndividualsActivity.kt` | Recherche |
 | `PersonDetailActivity.kt` | Fiche d'une personne |
 | `StatisticsActivity.kt` | Statistiques |
+| `TreeListActivity.kt` | Listes ouvertes depuis les statistiques et leurs détails |
 | `MainActivity.kt`, `WebViewManager.kt` | Pages du site et connexion automatique |
 | `Setup*.kt` | Configuration au premier lancement |
 | `AppNavigation.kt` | Barre de navigation |
 | `WebtreesApi.kt` | Appels à l'API et téléchargement des photos |
-| `TreeStatistics.kt`, `Anniversaries.kt`, `PersonPhotos.kt` | Calculs à partir des données GEDCOM |
+| `TreeStatistics.kt`, `TreeContents.kt`, `Anniversaries.kt`, `PersonPhotos.kt` | Calculs à partir des données GEDCOM |
 | `PreferencesManager.kt`, `SecretCipher.kt` | Réglages et chiffrement des identifiants |
 
 ### Compilation automatique

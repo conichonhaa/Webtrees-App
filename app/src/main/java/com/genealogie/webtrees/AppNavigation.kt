@@ -48,6 +48,18 @@ object AppNavigation {
             .putExtra(EXTRA_TAB, tab))
     }
 
+    // "page" is a page name of TreeContents
+    fun openTreePage(activity: Activity, tree: String, page: String, tab: Int = currentTab(activity)) {
+        if (page.startsWith("${TreeContents.PERSON}:")) {
+            openPerson(activity, tree, page.substringAfter(":"), tab)
+            return
+        }
+        activity.startActivity(Intent(activity, TreeListActivity::class.java)
+            .putExtra("tree", tree)
+            .putExtra("page", page)
+            .putExtra(EXTRA_TAB, tab))
+    }
+
     private fun openApiScreen(activity: Activity, screen: Class<out Activity>) {
         if (PreferencesManager(activity).hasOAuthCredentials()) openScreen(activity, screen)
         else openWeb(activity, SECTION_API)

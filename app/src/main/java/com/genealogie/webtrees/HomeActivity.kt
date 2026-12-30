@@ -9,7 +9,6 @@ import android.widget.EditText
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
-import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.lifecycle.lifecycleScope
 import com.google.android.material.appbar.MaterialToolbar
@@ -153,18 +152,11 @@ class HomeActivity : AppCompatActivity() {
     private fun chooseTree() {
         val trees = prefs.getCachedTrees()
         if (trees.isEmpty()) return
-        AlertDialog.Builder(this)
-            .setTitle("Choisir un arbre généalogique")
-            .setSingleChoiceItems(trees.map { it.title }.toTypedArray(), trees.indexOfFirst { it.name == tree }) { dialog, which ->
-                dialog.dismiss()
-                if (trees[which].name != tree) {
-                    prefs.saveDefaultTree(trees[which].name)
-                    showRecentPersons()
-                    load(refresh = false)
-                }
-            }
-            .setNegativeButton("Annuler", null)
-            .show()
+        showTreeChooser("Choisir un arbre généalogique", trees, tree) { chosen ->
+            prefs.saveDefaultTree(chosen.name)
+            showRecentPersons()
+            load(refresh = false)
+        }
     }
 
     private fun showMessage(message: String, onClick: () -> Unit) {

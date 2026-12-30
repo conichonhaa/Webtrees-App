@@ -91,18 +91,35 @@ class StatisticsActivity : AppCompatActivity() {
             visibility = if (stats.lastUpdated == null) View.GONE else View.VISIBLE
         }
 
-        setText(R.id.valueFamilies, number(stats.families))
-        setText(R.id.valueSurnames, number(stats.surnames))
-        setText(R.id.valueEvents, number(stats.events))
-        setText(R.id.valueMedia, number(stats.media))
-        setText(R.id.valueSources, stats.sources?.let(::number) ?: "–")
-        setText(R.id.valueRepositories, stats.repositories?.let(::number) ?: "–")
+        showTile(R.id.valueFamilies, stats.families, TreeContents.FAMILIES)
+        showTile(R.id.valueSurnames, stats.surnames, TreeContents.SURNAMES)
+        showTile(R.id.valueEvents, stats.events, TreeContents.EVENTS)
+        showTile(R.id.valueMedia, stats.media, TreeContents.MEDIA)
+        showTile(R.id.valueSources, stats.sources, TreeContents.SOURCES)
+        showTile(R.id.valueRepositories, stats.repositories, TreeContents.REPOSITORIES)
 
         showGenders(stats)
         showRecords(stats)
         showAverages(stats)
         showSurnames(stats.topSurnames)
         content.visibility = View.VISIBLE
+    }
+
+    // Figures in colour open their list
+    private fun showTile(valueId: Int, count: Int?, page: String) {
+        val value = findViewById<TextView>(valueId)
+        val tile = value.parent as View
+        val hasList = count != null && count > 0
+        value.text = count?.let(::number) ?: "–"
+        value.setTextColor(ContextCompat.getColor(this, if (hasList) R.color.purple_500 else R.color.text_primary))
+        if (hasList) {
+            tile.setSelectableBackground()
+            tile.setOnClickListener { AppNavigation.openTreePage(this, tree, page, R.id.nav_stats) }
+        } else {
+            tile.background = null
+            tile.setOnClickListener(null)
+            tile.isClickable = false
+        }
     }
 
     private fun showGenders(stats: TreeStats) {

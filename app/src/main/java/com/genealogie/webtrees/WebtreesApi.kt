@@ -335,12 +335,13 @@ class WebtreesApi(
             val data = coroutineScope {
                 val individuals = async { allRecords(tree, "INDI") }
                 val families = async { allRecords(tree, "FAM") }
-                val sources = async { runCatching { allRecords(tree, "SOUR").size }.getOrNull() }
-                val repositories = async { runCatching { allRecords(tree, "REPO").size }.getOrNull() }
+                val sources = async { runCatching { allRecords(tree, "SOUR") }.getOrNull() }
+                val repositories = async { runCatching { allRecords(tree, "REPO") }.getOrNull() }
                 val records = individuals.await() + families.await()
                 TreeData(
-                    TreeStatistics.compute(records, sources.await(), repositories.await()),
-                    TreeStatistics.overview(records)
+                    TreeStatistics.compute(records, sources.await()?.size, repositories.await()?.size),
+                    TreeStatistics.overview(records),
+                    TreeContents(records, sources.await().orEmpty(), repositories.await().orEmpty())
                 )
             }
             treeCache[key] = data to System.currentTimeMillis() + 30 * 60 * 1000

@@ -60,7 +60,7 @@ data class TreeOverview(
     val media: List<PersonMedia>
 )
 
-data class TreeData(val stats: TreeStats, val overview: TreeOverview)
+data class TreeData(val stats: TreeStats, val overview: TreeOverview, val contents: TreeContents)
 
 object TreeStatistics {
 
@@ -69,19 +69,23 @@ object TreeStatistics {
     private val gedcomDate = Regex("""(?:\b(\d{1,2}) )?(?:\b(${months.joinToString("|")}) )?\b(\d{3,4})\b""")
     private val exactDate = Regex("""(\d{1,2}) (${months.joinToString("|")}) (\d{3,4})""")
     private val deathTags = setOf("DEAT", "BURI", "CREM")
-    private val pointer = Regex("""^\d+ OBJE @([^@]+)@""")
-    private val unknownSurnames = setOf("", "@N.N.", "N.N.", "?", "...", "…")
+    internal val pointer = Regex("""^\d+ OBJE @([^@]+)@""")
+    internal val unknownSurnames = setOf("", "@N.N.", "N.N.", "?", "...", "…")
 
-    private class GDate(val year: Int, val month: Int, val day: Int) {
+    internal class GDate(val year: Int, val month: Int, val day: Int) {
         val key get() = year * 10000 + month * 100 + day
         val days get() = year * 365.25 + month * 30.44 + day
     }
 
-    private class Fact(val tag: String, val value: String, val sub: List<String>) {
-        val date: String? get() = sub.firstOrNull { it.startsWith("2 DATE ") }?.substring(7)?.trim()
+    internal class Fact(val tag: String, val value: String, val sub: List<String>) {
+        val date: String? get() = sub("DATE")
+        fun sub(name: String): String? = sub.firstOrNull { it.startsWith("2 $name ") }?.substring(name.length + 3)?.trim()
+
+        // Dated facts are the events counted by the statistics and shown in their list
+        val isEvent: Boolean get() = tag != "CHAN" && date != null
     }
 
-    private class Indi(
+    internal class Indi(
         val xref: String, val name: String, val surnames: List<String>, val sex: String,
         val birthRaw: String?, val birth: GDate?, val deathRaw: String?, val death: GDate?,
         val deceased: Boolean
@@ -132,7 +136,7 @@ object TreeStatistics {
         val media = records.flatMap { r -> r.lines.mapNotNull { pointer.find(it)?.groupValues?.get(1) } }.toMutableSet()
         records.filter { it.type == "OBJE" }.forEach { media.add(it.xref) }
 
-        val events = (indiRecords + famRecords).sumOf { r -> facts(r).count { it.tag != "CHAN" && it.date != null } }
+        val events = (indiRecords + famRecords).sumOf { r -> facts(r).count { it.isEvent } }
 
         val lastUpdated = records.mapNotNull { r ->
             facts(r).firstOrNull { it.tag == "CHAN" }?.date?.let { raw -> parseDate(raw)?.let { raw to it } }
@@ -228,7 +232,7 @@ object TreeStatistics {
     private fun average(people: List<Indi>): Int? =
         if (people.isEmpty()) null else Math.round(people.sumOf { it.age!! }.toDouble() / people.size).toInt()
 
-    private fun facts(record: GedcomRecord): List<Fact> {
+    internal fun facts(record: GedcomRecord): List<Fact> {
         val facts = mutableListOf<Fact>()
         var tag: String? = null
         var value = ""
@@ -248,7 +252,7 @@ object TreeStatistics {
         return facts
     }
 
-    private fun toIndi(record: GedcomRecord): Indi {
+    internal fun toIndi(record: GedcomRecord): Indi {
         val fs = facts(record)
         val names = fs.filter { it.tag == "NAME" }.map { it.value }
         val display = names.firstOrNull()?.replace("/", " ")?.replace(Regex("\\s+"), " ")?.trim().orEmpty()
@@ -269,7 +273,7 @@ object TreeStatistics {
     }
 
     // Gregorian and Julian dates only; other calendars would sort as nonsense years
-    private fun parseDate(raw: String): GDate? {
+    internal fun parseDate(raw: String): GDate? {
         if (raw.contains("@#D") && !raw.contains("@#DGREGORIAN@") && !raw.contains("@#DJULIAN@")) return null
         val m = gedcomDate.find(raw) ?: return null
         val year = m.groupValues[3].toInt()
@@ -289,19 +293,19 @@ object TreeStatistics {
     }
 
     // The declared count (NCHI) can exceed the children actually recorded in the tree
-    private fun childCount(facts: List<Fact>): Int = maxOf(
+    internal fun childCount(facts: List<Fact>): Int = maxOf(
         facts.count { it.tag == "CHIL" },
         facts.firstOrNull { it.tag == "NCHI" }?.value?.trim()?.toIntOrNull() ?: 0
     )
 
     // Same surname whatever the case or accents: ETIENNE, Etienne, Étienne
-    private fun surnameKey(surname: String): String =
+    internal fun surnameKey(surname: String): String =
         Normalizer.normalize(surname, Normalizer.Form.NFD)
             .replace(Regex("\\p{M}+"), "")
             .uppercase(Locale.ROOT)
 
     // ROUVRAIS -> Rouvrais, LE GOFF -> Le Goff, D'ARC -> D'Arc
-    private fun prettySurname(surname: String): String {
+    internal fun prettySurname(surname: String): String {
         if (surname != surname.uppercase(Locale.ROOT)) return surname
         val lower = surname.lowercase(Locale.ROOT)
         val sb = StringBuilder()

@@ -13,18 +13,22 @@ import androidx.core.content.ContextCompat
 
 fun LinearLayout.addPersonRow(name: String, detail: String, gender: String, onClick: () -> Unit): View {
     val row = LayoutInflater.from(context).inflate(R.layout.item_person_link, this, false)
-    row.findViewById<TextView>(R.id.avatar).apply {
-        text = initials(name)
-        backgroundTintList = ColorStateList.valueOf(ContextCompat.getColor(context, avatarColor(gender)))
-    }
-    row.findViewById<TextView>(R.id.name).text = name
-    row.findViewById<TextView>(R.id.relation).apply {
-        text = detail
-        visibility = if (detail.isEmpty()) View.GONE else View.VISIBLE
-    }
+    row.bindPersonRow(name, detail, gender)
     row.setOnClickListener { onClick() }
     addView(row)
     return row
+}
+
+fun View.bindPersonRow(name: String, detail: String, gender: String) {
+    findViewById<TextView>(R.id.avatar).apply {
+        text = initials(name)
+        backgroundTintList = ColorStateList.valueOf(ContextCompat.getColor(context, avatarColor(gender)))
+    }
+    findViewById<TextView>(R.id.name).text = name
+    findViewById<TextView>(R.id.relation).apply {
+        text = detail
+        visibility = if (detail.isEmpty()) View.GONE else View.VISIBLE
+    }
 }
 
 fun LinearLayout.addRecordRow(icon: Int, title: String, subtitle: String, detail: String, onClick: () -> Unit) {
@@ -42,11 +46,15 @@ fun LinearLayout.addRecordRow(icon: Int, title: String, subtitle: String, detail
         visibility = if (detail.isEmpty()) View.GONE else View.VISIBLE
     }
     row.findViewById<View>(R.id.chevron).visibility = View.VISIBLE
-    val background = TypedValue()
-    context.theme.resolveAttribute(android.R.attr.selectableItemBackground, background, true)
-    row.setBackgroundResource(background.resourceId)
+    row.setSelectableBackground()
     row.setOnClickListener { onClick() }
     addView(row)
+}
+
+fun View.setSelectableBackground() {
+    val background = TypedValue()
+    context.theme.resolveAttribute(android.R.attr.selectableItemBackground, background, true)
+    setBackgroundResource(background.resourceId)
 }
 
 // Accepts both the labels of the person page and the GEDCOM codes

@@ -17,15 +17,15 @@ class SplashActivity : AppCompatActivity() {
 
         // Démarrer l'activité principale après le délai
         Handler(Looper.getMainLooper()).postDelayed({
-            startMainActivity()
+            startNextActivity()
         }, SPLASH_DELAY)
     }
 
-    private fun startMainActivity() {
+    private fun startNextActivity() {
         val prefsManager = PreferencesManager(this)
 
         val intent = if (prefsManager.isSetupCompleted()) {
-            Intent(this, MainActivity::class.java)
+            Intent(this, HomeActivity::class.java)
         } else {
             Intent(this, SetupActivity::class.java)
         }

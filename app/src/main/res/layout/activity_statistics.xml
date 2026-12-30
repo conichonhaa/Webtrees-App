@@ -1,0 +1,273 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout
+    xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@color/background"
+    android:orientation="vertical">
+
+    <androidx.coordinatorlayout.widget.CoordinatorLayout
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1">
+
+        <com.google.android.material.appbar.AppBarLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:background="@drawable/gradient_header"
+            android:theme="@style/ThemeOverlay.Material3.Dark.ActionBar"
+            app:elevation="0dp"
+            app:liftOnScroll="false">
+
+            <com.google.android.material.appbar.CollapsingToolbarLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                app:contentScrim="@android:color/transparent"
+                app:layout_scrollFlags="scroll|exitUntilCollapsed|snap"
+                app:titleEnabled="false">
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="?attr/actionBarSize"
+                    android:gravity="center_horizontal"
+                    android:orientation="vertical"
+                    android:paddingBottom="24dp"
+                    app:layout_collapseMode="none">
+
+                    <TextView
+                        android:id="@+id/textIndividuals"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="–"
+                        android:textColor="@color/white"
+                        android:textSize="52sp"
+                        android:textStyle="bold" />
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="individus dans l\'arbre"
+                        android:textColor="@color/white"
+                        android:textSize="16sp" />
+
+                    <TextView
+                        android:id="@+id/textUpdated"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="12dp"
+                        android:background="@drawable/bg_chip_hero"
+                        android:paddingStart="14dp"
+                        android:paddingEnd="14dp"
+                        android:paddingTop="5dp"
+                        android:paddingBottom="5dp"
+                        android:textColor="@color/white"
+                        android:textSize="13sp"
+                        android:visibility="gone" />
+                </LinearLayout>
+
+                <com.google.android.material.appbar.MaterialToolbar
+                    android:id="@+id/toolbar"
+                    android:layout_width="match_parent"
+                    android:layout_height="?attr/actionBarSize"
+                    android:background="@android:color/transparent"
+                    app:layout_collapseMode="pin"
+                    app:menu="@menu/statistics_menu"
+                    app:navigationContentDescription="Retour"
+                    app:navigationIcon="@drawable/ic_arrow_back"
+                    app:title="Statistiques"
+                    app:titleTextColor="@color/white" />
+            </com.google.android.material.appbar.CollapsingToolbarLayout>
+        </com.google.android.material.appbar.AppBarLayout>
+
+        <androidx.core.widget.NestedScrollView
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            app:layout_behavior="@string/appbar_scrolling_view_behavior">
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical"
+                android:paddingStart="16dp"
+                android:paddingEnd="16dp"
+                android:paddingTop="20dp"
+                android:paddingBottom="8dp">
+
+                <ProgressBar
+                    android:id="@+id/progressBar"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_gravity="center_horizontal"
+                    android:layout_marginTop="32dp"
+                    android:layout_marginBottom="16dp"
+                    android:indeterminateTint="@color/purple_500"
+                    android:visibility="gone" />
+
+                <TextView
+                    android:id="@+id/textMessage"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginBottom="16dp"
+                    android:gravity="center"
+                    android:textColor="@color/text_secondary"
+                    android:textSize="15sp"
+                    android:visibility="gone" />
+
+                <LinearLayout
+                    android:id="@+id/content"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical"
+                    android:visibility="gone">
+
+                <com.google.android.material.card.MaterialCardView style="@style/PersonCard">
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:orientation="vertical"
+                        android:paddingBottom="12dp">
+                        <LinearLayout style="@style/PersonSectionHeader">
+                            <ImageView style="@style/PersonSectionIcon" android:src="@drawable/ic_person" />
+                            <TextView style="@style/PersonSectionTitle" android:text="Répartition" />
+                        </LinearLayout>
+                        <LinearLayout
+                            android:id="@+id/genderBar"
+                            android:layout_width="match_parent"
+                            android:layout_height="16dp"
+                            android:layout_marginStart="16dp"
+                            android:layout_marginEnd="16dp"
+                            android:layout_marginTop="8dp"
+                            android:layout_marginBottom="8dp"
+                            android:importantForAccessibility="noHideDescendants"
+                            android:orientation="horizontal" />
+                        <LinearLayout
+                            android:id="@+id/containerGender"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:orientation="vertical" />
+                    </LinearLayout>
+                </com.google.android.material.card.MaterialCardView>
+
+                <com.google.android.material.card.MaterialCardView style="@style/PersonCard">
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:orientation="vertical"
+                        android:paddingBottom="12dp">
+                        <LinearLayout style="@style/PersonSectionHeader">
+                            <ImageView style="@style/PersonSectionIcon" android:src="@drawable/ic_tree" />
+                            <TextView style="@style/PersonSectionTitle" android:text="Contenu de l\'arbre" />
+                        </LinearLayout>
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:baselineAligned="false"
+                        android:orientation="horizontal"
+                        android:paddingStart="8dp"
+                        android:paddingEnd="8dp">
+                        <LinearLayout style="@style/StatTile">
+                            <TextView android:id="@+id/valueFamilies" style="@style/StatValue" />
+                            <TextView style="@style/StatLabel" android:text="Familles" />
+                        </LinearLayout>
+                        <LinearLayout style="@style/StatTile">
+                            <TextView android:id="@+id/valueSurnames" style="@style/StatValue" />
+                            <TextView style="@style/StatLabel" android:text="Noms de famille" />
+                        </LinearLayout>
+                        <LinearLayout style="@style/StatTile">
+                            <TextView android:id="@+id/valueEvents" style="@style/StatValue" />
+                            <TextView style="@style/StatLabel" android:text="Événements" />
+                        </LinearLayout>
+                    </LinearLayout>
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:baselineAligned="false"
+                        android:orientation="horizontal"
+                        android:paddingStart="8dp"
+                        android:paddingEnd="8dp">
+                        <LinearLayout style="@style/StatTile">
+                            <TextView android:id="@+id/valueMedia" style="@style/StatValue" />
+                            <TextView style="@style/StatLabel" android:text="Médias" />
+                        </LinearLayout>
+                        <LinearLayout style="@style/StatTile">
+                            <TextView android:id="@+id/valueSources" style="@style/StatValue" />
+                            <TextView style="@style/StatLabel" android:text="Sources" />
+                        </LinearLayout>
+                        <LinearLayout style="@style/StatTile">
+                            <TextView android:id="@+id/valueRepositories" style="@style/StatValue" />
+                            <TextView style="@style/StatLabel" android:text="Dépôts" />
+                        </LinearLayout>
+                    </LinearLayout>
+                    </LinearLayout>
+                </com.google.android.material.card.MaterialCardView>
+
+                <com.google.android.material.card.MaterialCardView style="@style/PersonCard">
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:orientation="vertical"
+                        android:paddingBottom="12dp">
+                        <LinearLayout style="@style/PersonSectionHeader">
+                            <ImageView style="@style/PersonSectionIcon" android:src="@drawable/ic_event" />
+                            <TextView style="@style/PersonSectionTitle" android:text="Records" />
+                        </LinearLayout>
+                        <LinearLayout
+                            android:id="@+id/containerRecords"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:orientation="vertical" />
+                    </LinearLayout>
+                </com.google.android.material.card.MaterialCardView>
+
+                <com.google.android.material.card.MaterialCardView style="@style/PersonCard">
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:orientation="vertical"
+                        android:paddingBottom="12dp">
+                        <LinearLayout style="@style/PersonSectionHeader">
+                            <ImageView style="@style/PersonSectionIcon" android:src="@drawable/ic_stats" />
+                            <TextView style="@style/PersonSectionTitle" android:text="Moyennes" />
+                        </LinearLayout>
+                        <LinearLayout
+                            android:id="@+id/containerAverages"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:orientation="vertical" />
+                    </LinearLayout>
+                </com.google.android.material.card.MaterialCardView>
+
+                <com.google.android.material.card.MaterialCardView style="@style/PersonCard">
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:orientation="vertical"
+                        android:paddingBottom="12dp">
+                        <LinearLayout style="@style/PersonSectionHeader">
+                            <ImageView style="@style/PersonSectionIcon" android:src="@drawable/ic_family" />
+                            <TextView style="@style/PersonSectionTitle" android:text="Principaux noms de famille" />
+                        </LinearLayout>
+                        <LinearLayout
+                            android:id="@+id/containerSurnames"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:orientation="vertical" />
+                    </LinearLayout>
+                </com.google.android.material.card.MaterialCardView>
+                </LinearLayout>
+            </LinearLayout>
+        </androidx.core.widget.NestedScrollView>
+    </androidx.coordinatorlayout.widget.CoordinatorLayout>
+
+    <com.google.android.material.bottomnavigation.BottomNavigationView
+        android:id="@+id/bottomNavigation"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:background="@color/white"
+        app:elevation="8dp"
+        app:itemIconTint="@color/bottom_nav_color"
+        app:itemTextColor="@color/bottom_nav_color"
+        app:menu="@menu/bottom_nav_menu" />
+</LinearLayout>

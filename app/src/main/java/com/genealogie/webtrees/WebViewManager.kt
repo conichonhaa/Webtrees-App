@@ -7,10 +7,12 @@ import android.webkit.CookieManager
 import android.webkit.SslErrorHandler
 import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
+import android.graphics.Bitmap
 import android.net.http.SslError
 import android.view.View
 import android.widget.ProgressBar
 import android.util.Log
+import org.json.JSONObject
 
 class WebViewManager(
     private val webView: WebView,
@@ -19,7 +21,17 @@ class WebViewManager(
     private val password: String
 ) {
 
-    private var hasAttemptedLogin = false
+    private enum class SignInStep { NONE, HOME_PAGE, REQUESTED_PAGE, FORM_SENT, SIGNED_IN }
+
+    companion object {
+        // Cookies are shared by every web view of the process
+        private var sharedSession: List<String> = emptyList()
+    }
+
+    private var pageHandled = false
+    private var signInStep = SignInStep.NONE
+    private var requestedPage = ""
+    private var homePage = ""
     var onPageLoadedListener: (() -> Unit)? = null
 
     fun setupWebView() {
@@ -68,16 +80,20 @@ class WebViewManager(
                 Log.e("WebViewManager", "Error: ${error?.description}")
             }
 
+            override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
+                super.onPageStarted(view, url, favicon)
+                pageHandled = false
+            }
+
             override fun onPageFinished(view: WebView?, url: String?) {
                 super.onPageFinished(view, url)
                 Log.d("WebViewManager", "Page finished: $url")
 
-                if (url?.contains("login") == true && !hasAttemptedLogin) {
-                    hasAttemptedLogin = true
-                    view?.postDelayed({
-                        attemptAutoLogin()
-                    }, 500)
-                } else {
+                // Android may report the end of the same page several times
+                if (pageHandled) return
+                pageHandled = true
+
+                if (!continueSignIn(url?.contains("login") == true)) {
                     view?.postDelayed({
                         injectAggressiveCSS()
                         onPageLoadedListener?.invoke()
@@ -105,28 +121,58 @@ class WebViewManager(
         }
     }
 
+    // The site asks for the password although the session was shared (missing or expired).
+    // As the app always did, sign in from the site home page and then open the requested page.
+    // Every step leads to a later one, so a refused sign-in ends on the login page.
+    // Returns true when another page is about to load
+    private fun continueSignIn(isLoginPage: Boolean): Boolean {
+        when {
+            isLoginPage && signInStep == SignInStep.NONE -> {
+                signInStep = SignInStep.HOME_PAGE
+                clearCookies { webView.loadUrl(homePage) }
+            }
+            isLoginPage && signInStep < SignInStep.FORM_SENT -> {
+                signInStep = SignInStep.FORM_SENT
+                webView.postDelayed({ attemptAutoLogin() }, 500)
+            }
+            // Home page open to visitors, or the cookie check webtrees shows to a new browser
+            !isLoginPage && signInStep == SignInStep.HOME_PAGE -> {
+                signInStep = SignInStep.REQUESTED_PAGE
+                webView.loadUrl(requestedPage)
+            }
+            // webtrees opens the page of the default tree after a sign-in
+            !isLoginPage && signInStep == SignInStep.FORM_SENT -> {
+                signInStep = SignInStep.SIGNED_IN
+                webView.loadUrl(requestedPage)
+            }
+            else -> {
+                if (!isLoginPage && signInStep != SignInStep.NONE) {
+                    signInStep = SignInStep.NONE
+                    webView.clearHistory() // Back must not return to the login page
+                }
+                return false
+            }
+        }
+        return true
+    }
+
+    // The page header has its own search form, so the login form is found from the password field
     private fun attemptAutoLogin() {
+        if (username.isEmpty() || password.isEmpty()) return
         val jsCode = """
-            javascript:(function() {
-                try {
-                    var usernameField = document.querySelector('input[name="username"]') || 
-                                       document.querySelector('input[type="text"]');
-                    var passwordField = document.querySelector('input[name="password"]') || 
-                                       document.querySelector('input[type="password"]');
-                    var loginForm = document.querySelector('form');
-                    
-                    if (usernameField && passwordField) {
-                        usernameField.value = '$username';
-                        passwordField.value = '$password';
-                        if (loginForm) {
-                            loginForm.submit();
-                        }
-                    }
-                } catch(e) {}
+            (function() {
+                var passwordField = document.querySelector('input[type="password"]');
+                var form = passwordField && passwordField.form;
+                var usernameField = form && form.querySelector('input[name="username"]');
+                if (!usernameField) return;
+                usernameField.value = ${JSONObject.quote(username)};
+                passwordField.value = ${JSONObject.quote(password)};
+                form.submit();
             })()
         """.trimIndent()
 
-        webView.loadUrl(jsCode)
+        // Not a javascript: URL, which would decode the % of a password
+        webView.evaluateJavascript(jsCode, null)
     }
 
     private fun injectAggressiveCSS() {
@@ -487,9 +533,32 @@ class WebViewManager(
         webView.loadUrl(css)
     }
 
-    fun loadUrl(url: String) {
+    // Signs the web view in with the session the app already opened. Given only once, since the
+    // site may renew the session id while the user browses
+    fun shareSession(siteUrl: String, setCookieHeaders: List<String>, onReady: () -> Unit) {
+        if (setCookieHeaders == sharedSession) {
+            onReady()
+            return
+        }
+        clearCookies {
+            setCookieHeaders.forEach { CookieManager.getInstance().setCookie(siteUrl, it) }
+            sharedSession = setCookieHeaders
+            onReady()
+        }
+    }
+
+    // webtrees 2.2.7 dropped the domain of its session cookie. A cookie kept from an older version
+    // has the same name and is sent first, so the site never sees the new session and every sign-in
+    // fails. Signing in therefore always starts without cookies
+    private fun clearCookies(onCleared: () -> Unit) {
+        CookieManager.getInstance().removeAllCookies { onCleared() }
+    }
+
+    fun loadUrl(url: String, homePage: String = url) {
         showProgressBar()
-        hasAttemptedLogin = false
+        signInStep = SignInStep.NONE
+        requestedPage = url
+        this.homePage = homePage
         webView.loadUrl(url)
     }
 
@@ -516,6 +585,7 @@ class WebViewManager(
         webView.clearCache(true)
         webView.clearHistory()
         CookieManager.getInstance().removeAllCookies(null)
+        sharedSession = emptyList()
     }
 
     fun executeJavaScript(script: String) {

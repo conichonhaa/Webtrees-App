@@ -16,7 +16,7 @@
     <string name="button_save">Enregistrer</string>
     <string name="button_cancel">Annuler</string>
 
-    <string name="nav_tree">Arbre</string>
+    <string name="nav_home">Accueil</string>
     <string name="nav_search">Recherche</string>
     <string name="nav_stats">Stats</string>
     <string name="nav_profile">Profil</string>

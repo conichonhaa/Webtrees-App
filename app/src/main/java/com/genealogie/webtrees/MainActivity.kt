@@ -2,6 +2,7 @@ package com.genealogie.webtrees
 
 import android.content.Intent
 import android.os.Bundle
+import android.view.View
 import android.widget.ProgressBar
 import android.widget.Toast
 import android.widget.EditText
@@ -13,6 +14,7 @@ import com.google.android.material.appbar.MaterialToolbar
 import com.google.android.material.bottomnavigation.BottomNavigationView
 import android.webkit.WebView
 import android.util.Log
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
 class MainActivity : AppCompatActivity() {
@@ -28,6 +30,8 @@ class MainActivity : AppCompatActivity() {
     private var baseUrl: String = ""
     private var currentTreeId: String = "sorciers"
     private var cachedTrees: List<Tree> = emptyList()
+    private var webSection = R.id.nav_home
+    private var pageJob: Job? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -58,6 +62,29 @@ class MainActivity : AppCompatActivity() {
 
         // Refresh tree list from API in background on every start
         refreshTreesFromApi()
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        openSection(intent, firstPage = false)
+    }
+
+    private fun openSection(intent: Intent, firstPage: Boolean) {
+        val section = intent.getStringExtra(AppNavigation.EXTRA_SECTION)
+        when {
+            section == AppNavigation.SECTION_PROFILE           -> goToReports()
+            section == AppNavigation.SECTION_SITE || firstPage -> goToHome()
+        }
+        when (section) {
+            AppNavigation.SECTION_SETTINGS -> showSettingsDialog()
+            AppNavigation.SECTION_API      -> showOAuthCredentialsDialog()
+        }
+    }
+
+    // Search screens are separate activities, so the web section is highlighted again on return
+    override fun onResume() {
+        super.onResume()
+        if (::bottomNavigation.isInitialized) bottomNavigation.menu.findItem(webSection)?.isChecked = true
     }
 
     private fun setupBackPressHandler() {
@@ -131,25 +158,9 @@ class MainActivity : AppCompatActivity() {
 
     private fun setupBottomNavigation() {
         bottomNavigation.setOnItemSelectedListener { item ->
-            when (item.itemId) {
-                R.id.nav_home -> {
-                    goToHome()
-                    true
-                }
-                R.id.nav_search -> {
-                    openIndividuals()
-                    true
-                }
-                R.id.nav_stats -> {
-                    openIndividuals()
-                    true
-                }
-                R.id.nav_profile -> {
-                    goToReports()
-                    true
-                }
-                else -> false
-            }
+            if (item.itemId == R.id.nav_profile) goToReports()
+            else AppNavigation.open(this, item.itemId)
+            true
         }
     }
 
@@ -163,7 +174,7 @@ class MainActivity : AppCompatActivity() {
         }
 
         baseUrl = normalizeUrl(siteUrl)
-        goToHome()
+        openSection(intent, firstPage = true)
     }
 
     private fun normalizeUrl(url: String): String {
@@ -181,7 +192,9 @@ class MainActivity : AppCompatActivity() {
         val siteUrl      = prefsManager.getSiteUrl() ?: return
         val clientId     = prefsManager.getOAuthClientId() ?: return
         val clientSecret = prefsManager.getOAuthClientSecret() ?: return
-        val api = WebtreesApi(siteUrl, clientId, clientSecret)
+        val api = WebtreesApi(siteUrl, clientId, clientSecret,
+            username = prefsManager.getUsername() ?: "",
+            password = prefsManager.getPassword() ?: "")
         lifecycleScope.launch {
             try {
                 val trees = api.getTrees()
@@ -266,26 +279,41 @@ class MainActivity : AppCompatActivity() {
             .show()
     }
 
+    // Signs in before loading, so that private pages open without the login form
+    private fun openPage(url: String) {
+        progressBar.visibility = View.VISIBLE
+        pageJob?.cancel()
+        pageJob = lifecycleScope.launch {
+            val load = { webViewManager.loadUrl(url, siteHomeUrl()) }
+            webSession()?.let { webViewManager.shareSession(baseUrl, it, load) } ?: load()
+        }
+    }
+
+    // FORMAT EXACT: route=%2Ftree%2F[arbre]
+    private fun siteHomeUrl() = "$baseUrl/index.php?route=%2Ftree%2F$currentTreeId"
+
+    private suspend fun webSession(): List<String>? {
+        val siteUrl  = prefsManager.getSiteUrl().orEmpty()
+        val username = prefsManager.getUsername().orEmpty()
+        val password = prefsManager.getPassword().orEmpty()
+        if (siteUrl.isEmpty() || username.isEmpty() || password.isEmpty()) return null
+        return WebtreesApi(siteUrl, prefsManager.getOAuthClientId().orEmpty(),
+            prefsManager.getOAuthClientSecret().orEmpty(), username, password).getWebSession()
+    }
+
     private fun goToHome() {
-        // FORMAT EXACT: route=%2Ftree%2F[arbre]
-        val homeUrl = "$baseUrl/index.php?route=%2Ftree%2F$currentTreeId"
+        val homeUrl = siteHomeUrl()
         Log.d("MainActivity", "Loading URL: $homeUrl")
-        webViewManager.loadUrl(homeUrl)
+        webSection = R.id.nav_home
+        bottomNavigation.menu.findItem(R.id.nav_home)?.isChecked = true
+        openPage(homeUrl)
     }
 
     private fun goToSearch() {
         // Format: route=%2Ftree%2F[arbre]%2Fsearch-general
         val searchUrl = "$baseUrl/index.php?route=%2Ftree%2F${currentTreeId}%2Fsearch-general"
         Log.d("MainActivity", "Search URL: $searchUrl")
-        webViewManager.loadUrl(searchUrl)
-    }
-
-    private fun openIndividuals() {
-        if (!prefsManager.hasOAuthCredentials()) {
-            showOAuthCredentialsDialog()
-            return
-        }
-        startActivity(Intent(this, IndividualsActivity::class.java))
+        openPage(searchUrl)
     }
 
     private fun showOAuthCredentialsDialog() {
@@ -306,7 +334,7 @@ class MainActivity : AppCompatActivity() {
                 val secret = inputSecret.text.toString().trim()
                 if (id.isNotEmpty() && secret.isNotEmpty()) {
                     prefsManager.saveOAuthCredentials(id, secret)
-                    startActivity(Intent(this, IndividualsActivity::class.java))
+                    AppNavigation.open(this, R.id.nav_home)
                 }
             }
             .setNegativeButton("Annuler", null)
@@ -317,7 +345,9 @@ class MainActivity : AppCompatActivity() {
         // Ma page personnelle
         val myPageUrl = "$baseUrl/index.php?route=%2Ftree%2F${currentTreeId}%2Fmy-page"
         Log.d("MainActivity", "My page URL: $myPageUrl")
-        webViewManager.loadUrl(myPageUrl)
+        webSection = R.id.nav_profile
+        bottomNavigation.menu.findItem(R.id.nav_profile)?.isChecked = true
+        openPage(myPageUrl)
     }
 
     private fun showSettingsDialog() {
@@ -499,8 +529,9 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun navigateToSetup() {
-        val intent = Intent(this, SetupActivity::class.java)
-        startActivity(intent)
+        // Also closes the home screen underneath
+        startActivity(Intent(this, SetupActivity::class.java)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK))
         finish()
     }
 }

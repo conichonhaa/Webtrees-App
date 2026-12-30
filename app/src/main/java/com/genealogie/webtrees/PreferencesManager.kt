@@ -41,7 +41,7 @@ class PreferencesManager(context: Context) {
     fun saveCredentials(username: String, password: String) {
         prefs.edit()
             .putString(KEY_USERNAME, username)
-            .putString(KEY_PASSWORD, password)
+            .putSecret(KEY_PASSWORD, password)
             .apply()
     }
     
@@ -50,7 +50,7 @@ class PreferencesManager(context: Context) {
     }
     
     fun getPassword(): String? {
-        return prefs.getString(KEY_PASSWORD, null)
+        return getSecret(KEY_PASSWORD)
     }
     
     // Sauvegarder l'arbre par défaut
@@ -68,18 +68,38 @@ class PreferencesManager(context: Context) {
     }
     
     fun isSetupCompleted(): Boolean {
-        return prefs.getBoolean(KEY_SETUP_COMPLETED, false)
+        return prefs.getBoolean(KEY_SETUP_COMPLETED, false) &&
+            canRead(KEY_PASSWORD) && canRead(KEY_OAUTH_CLIENT_SECRET)
     }
+
+    // Les secrets sont chiffrés sous une autre clé ; les anciennes versions les gardaient en clair
+    private fun encryptedKey(key: String) = "${key}_encrypted"
+
+    private fun SharedPreferences.Editor.putSecret(key: String, value: String): SharedPreferences.Editor {
+        val encrypted = SecretCipher.encrypt(value)
+            ?: return putString(key, value).remove(encryptedKey(key))
+        return putString(encryptedKey(key), encrypted).remove(key)
+    }
+
+    private fun getSecret(key: String): String? {
+        prefs.getString(encryptedKey(key), null)?.let { return SecretCipher.decrypt(it) }
+        val plain = prefs.getString(key, null) ?: return null
+        prefs.edit().putSecret(key, plain).apply()
+        return plain
+    }
+
+    // Faux si le secret existe mais ne peut plus être déchiffré : il faut alors le ressaisir
+    private fun canRead(key: String) = !prefs.contains(encryptedKey(key)) || getSecret(key) != null
     
     fun saveOAuthCredentials(clientId: String, clientSecret: String) {
         prefs.edit()
             .putString(KEY_OAUTH_CLIENT_ID, clientId)
-            .putString(KEY_OAUTH_CLIENT_SECRET, clientSecret)
+            .putSecret(KEY_OAUTH_CLIENT_SECRET, clientSecret)
             .apply()
     }
 
     fun getOAuthClientId(): String? = prefs.getString(KEY_OAUTH_CLIENT_ID, null)
-    fun getOAuthClientSecret(): String? = prefs.getString(KEY_OAUTH_CLIENT_SECRET, null)
+    fun getOAuthClientSecret(): String? = getSecret(KEY_OAUTH_CLIENT_SECRET)
     fun hasOAuthCredentials() = !getOAuthClientId().isNullOrEmpty() && !getOAuthClientSecret().isNullOrEmpty()
 
     fun saveCachedTrees(trees: List<Tree>) {
@@ -138,5 +158,6 @@ class PreferencesManager(context: Context) {
     // Effacer toutes les données (pour se déconnecter)
     fun clearAll() {
         prefs.edit().clear().apply()
+        SecretCipher.forget()
     }
 }

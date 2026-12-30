@@ -66,7 +66,9 @@ Les photos sont lues avec votre propre compte. Elles n'ont donc pas besoin d'êt
 ## Confidentialité
 
 - L'application ne communique qu'avec votre site webtrees.
-- Les identifiants sont enregistrés sur le téléphone, dans l'espace réservé à l'application. Ils ne sont pas chiffrés et peuvent faire partie de la sauvegarde Android du téléphone.
+- Le mot de passe et le Client Secret sont chiffrés sur le téléphone, avec une clé gardée par Android.
+- Rien n'est copié dans la sauvegarde Android. Sur un nouveau téléphone, il faut refaire la configuration.
+- Une page dont le certificat HTTPS n'est pas valide est bloquée.
 - La déconnexion les efface.
 
 ## En cas de problème
@@ -77,6 +79,7 @@ Les photos sont lues avec votre propre compte. Elles n'ont donc pas besoin d'êt
 | Pas de photos | L'identifiant et le mot de passe webtrees, et le droit de votre compte à voir ces médias |
 | Une nouvelle fiche n'apparaît pas sur l'accueil ou dans les statistiques | Les données sont gardées 30 minutes : utilisez « Actualiser » dans le menu |
 | Mauvaise photo de profil | C'est la première image attachée à la personne : changez l'ordre des médias dans webtrees |
+| « Page bloquée : le certificat… » | Le certificat HTTPS du site : il est expiré ou ne correspond pas à l'adresse |
 | « Application non installée » | Désinstallez d'abord une version signée avec une autre clé, par exemple une version de test |
 
 Dans un arbre de plus de 5 000 individus, l'accueil et les statistiques peuvent être incomplets, car l'API limite le nombre de résultats.
@@ -109,7 +112,7 @@ Tout se trouve dans `app/src/main/java/com/genealogie/webtrees/`.
 | `AppNavigation.kt` | Barre de navigation |
 | `WebtreesApi.kt` | Appels à l'API et téléchargement des photos |
 | `TreeStatistics.kt`, `Anniversaries.kt`, `PersonPhotos.kt` | Calculs à partir des données GEDCOM |
-| `PreferencesManager.kt` | Réglages et identifiants |
+| `PreferencesManager.kt`, `SecretCipher.kt` | Réglages et chiffrement des identifiants |
 
 ### Compilation automatique
 

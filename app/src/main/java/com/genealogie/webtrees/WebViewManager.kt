@@ -8,9 +8,11 @@ import android.webkit.SslErrorHandler
 import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
 import android.graphics.Bitmap
+import android.net.Uri
 import android.net.http.SslError
 import android.view.View
 import android.widget.ProgressBar
+import android.widget.Toast
 import android.util.Log
 import org.json.JSONObject
 
@@ -59,7 +61,7 @@ class WebViewManager(
             loadWithOverviewMode = true
             useWideViewPort = true
             cacheMode = android.webkit.WebSettings.LOAD_DEFAULT
-            mixedContentMode = android.webkit.WebSettings.MIXED_CONTENT_ALWAYS_ALLOW
+            mixedContentMode = android.webkit.WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
         }
 
         CookieManager.getInstance().setAcceptCookie(true)
@@ -68,7 +70,11 @@ class WebViewManager(
         webView.webViewClient = object : WebViewClient() {
 
             override fun onReceivedSslError(view: WebView?, handler: SslErrorHandler?, error: SslError?) {
-                handler?.proceed()
+                // Accepting it would let a fake site read the password
+                handler?.cancel()
+                val host = error?.url?.let { Uri.parse(it).host } ?: "ce site"
+                Toast.makeText(webView.context, "Page bloquée : le certificat de $host n'est pas valide",
+                    Toast.LENGTH_LONG).show()
             }
 
             override fun onReceivedError(

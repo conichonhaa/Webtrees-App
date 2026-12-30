@@ -284,8 +284,8 @@ class MainActivity : AppCompatActivity() {
         progressBar.visibility = View.VISIBLE
         pageJob?.cancel()
         pageJob = lifecycleScope.launch {
-            webSession()?.let { webViewManager.shareSession(baseUrl, it) }
-            webViewManager.loadUrl(url, siteHomeUrl())
+            val load = { webViewManager.loadUrl(url, siteHomeUrl()) }
+            webSession()?.let { webViewManager.shareSession(baseUrl, it, load) } ?: load()
         }
     }
 

@@ -21,16 +21,17 @@ class WebViewManager(
     private val password: String
 ) {
 
+    private enum class SignInStep { NONE, HOME_PAGE, REQUESTED_PAGE, FORM_SENT, SIGNED_IN }
+
     companion object {
         // Cookies are shared by every web view of the process
         private var sharedSession: List<String> = emptyList()
     }
 
     private var pageHandled = false
-    private var loginPagesSeen = 0
+    private var signInStep = SignInStep.NONE
     private var requestedPage = ""
-    private var signInPage: String? = null
-    private var returnTo: String? = null
+    private var homePage = ""
     var onPageLoadedListener: (() -> Unit)? = null
 
     fun setupWebView() {
@@ -92,17 +93,7 @@ class WebViewManager(
                 if (pageHandled) return
                 pageHandled = true
 
-                if (url?.contains("login") == true && loginPagesSeen < 2) {
-                    signIn()
-                } else if (url?.contains("login") != true && returnTo != null) {
-                    // Signed in on the site home page, now open the page that was asked for
-                    returnTo?.let { webView.loadUrl(it) }
-                    returnTo = null
-                } else {
-                    if (url?.contains("login") != true && loginPagesSeen > 0) {
-                        loginPagesSeen = 0
-                        view?.clearHistory() // Back must not return to the login page
-                    }
+                if (!continueSignIn(url?.contains("login") == true)) {
                     view?.postDelayed({
                         injectAggressiveCSS()
                         onPageLoadedListener?.invoke()
@@ -131,17 +122,38 @@ class WebViewManager(
     }
 
     // The site asks for the password although the session was shared (missing or expired).
-    // As the app always did, sign in from the site home page and then open the requested page
-    private fun signIn() {
-        loginPagesSeen++
-        val homePage = signInPage
-        if (loginPagesSeen == 1 && homePage != null) {
-            returnTo = requestedPage
-            webView.loadUrl(homePage)
-        } else {
-            loginPagesSeen = 2
-            webView.postDelayed({ attemptAutoLogin() }, 500)
+    // As the app always did, sign in from the site home page and then open the requested page.
+    // Every step leads to a later one, so a refused sign-in ends on the login page.
+    // Returns true when another page is about to load
+    private fun continueSignIn(isLoginPage: Boolean): Boolean {
+        when {
+            isLoginPage && signInStep == SignInStep.NONE -> {
+                signInStep = SignInStep.HOME_PAGE
+                clearCookies { webView.loadUrl(homePage) }
+            }
+            isLoginPage && signInStep < SignInStep.FORM_SENT -> {
+                signInStep = SignInStep.FORM_SENT
+                webView.postDelayed({ attemptAutoLogin() }, 500)
+            }
+            // Home page open to visitors, or the cookie check webtrees shows to a new browser
+            !isLoginPage && signInStep == SignInStep.HOME_PAGE -> {
+                signInStep = SignInStep.REQUESTED_PAGE
+                webView.loadUrl(requestedPage)
+            }
+            // webtrees opens the page of the default tree after a sign-in
+            !isLoginPage && signInStep == SignInStep.FORM_SENT -> {
+                signInStep = SignInStep.SIGNED_IN
+                webView.loadUrl(requestedPage)
+            }
+            else -> {
+                if (!isLoginPage && signInStep != SignInStep.NONE) {
+                    signInStep = SignInStep.NONE
+                    webView.clearHistory() // Back must not return to the login page
+                }
+                return false
+            }
         }
+        return true
     }
 
     // The page header has its own search form, so the login form is found from the password field
@@ -523,18 +535,30 @@ class WebViewManager(
 
     // Signs the web view in with the session the app already opened. Given only once, since the
     // site may renew the session id while the user browses
-    fun shareSession(siteUrl: String, setCookieHeaders: List<String>) {
-        if (setCookieHeaders == sharedSession) return
-        setCookieHeaders.forEach { CookieManager.getInstance().setCookie(siteUrl, it) }
-        sharedSession = setCookieHeaders
+    fun shareSession(siteUrl: String, setCookieHeaders: List<String>, onReady: () -> Unit) {
+        if (setCookieHeaders == sharedSession) {
+            onReady()
+            return
+        }
+        clearCookies {
+            setCookieHeaders.forEach { CookieManager.getInstance().setCookie(siteUrl, it) }
+            sharedSession = setCookieHeaders
+            onReady()
+        }
+    }
+
+    // webtrees 2.2.7 dropped the domain of its session cookie. A cookie kept from an older version
+    // has the same name and is sent first, so the site never sees the new session and every sign-in
+    // fails. Signing in therefore always starts without cookies
+    private fun clearCookies(onCleared: () -> Unit) {
+        CookieManager.getInstance().removeAllCookies { onCleared() }
     }
 
     fun loadUrl(url: String, homePage: String = url) {
         showProgressBar()
-        loginPagesSeen = 0
+        signInStep = SignInStep.NONE
         requestedPage = url
-        signInPage = homePage.takeIf { it != url }
-        returnTo = null
+        this.homePage = homePage
         webView.loadUrl(url)
     }
 

@@ -66,7 +66,7 @@ Les photos sont lues avec votre propre compte. Elles n'ont donc pas besoin d'êt
 ## Confidentialité
 
 - L'application ne communique qu'avec votre site webtrees.
-- Les identifiants sont enregistrés sur le téléphone, dans l'espace réservé à l'application. Ils ne sont pas chiffrés.
+- Les identifiants sont enregistrés sur le téléphone, dans l'espace réservé à l'application. Ils ne sont pas chiffrés et peuvent faire partie de la sauvegarde Android du téléphone.
 - La déconnexion les efface.
 
 ## En cas de problème
